@@ -195,5 +195,18 @@
     {"ra_failure_mode_category": "solder_crack", "mechanisms": ["thermal.solder_fatigue", "thermal.thermal_shock"]},
     {"ra_failure_mode_category": "corrosion", "mechanisms": ["material.corrosion", "material.moisture"]}
   ],
-  "voc_map": []
+  "voc_map": [
+    {"voc_category": "battery", "mechanisms": ["thermal.hotspot"]},
+    {"voc_category": "camera", "mechanisms": ["optical.alignment", "optical.stray_light", "optical.contamination"]},
+    {"voc_category": "display", "mechanisms": []},
+    {"voc_category": "performance", "mechanisms": ["thermal.hotspot", "thermal.thermal_resistance"]},
+    {"voc_category": "software", "mechanisms": []},
+    {"voc_category": "build_quality", "mechanisms": ["mechanical.drop_stress", "mechanical.bending", "mechanical.fatigue", "mechanical.rattle", "interface.clearance", "interface.adhesive_area", "material.adhesive_aging"]},
+    {"voc_category": "price", "mechanisms": []},
+    {"voc_category": "design", "mechanisms": ["mechanical.mass"]},
+    {"voc_category": "connectivity", "mechanisms": ["rf.detune", "rf.efficiency", "rf.isolation"]},
+    {"voc_category": "ai_features", "mechanisms": []},
+    {"voc_category": "accessories", "mechanisms": []},
+    {"voc_category": "comparison", "mechanisms": []}
+  ]
 }

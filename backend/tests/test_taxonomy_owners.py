@@ -66,9 +66,40 @@ def test_taxonomy_1_2_appends_the_fourteen_mechanisms_and_leaves_the_1_1_rows_al
     # 다른 축은 그대로다 — 1.2 는 메커니즘과 그 낱말만 더한다.
     assert {k: v for k, v in doc["axes"].items() if k != "mechanism"} == {
         k: v for k, v in TAX_1_1["axes"].items() if k != "mechanism"}
-    assert {k: v for k, v in doc.items() if k not in ("taxonomy_version", "axes", "synonyms")} == {
-        k: v for k, v in TAX_1_1.items() if k not in ("taxonomy_version", "axes", "synonyms")}
+    # voc_map 은 1.2 뒤에 씨앗을 채웠다(판은 그대로 — 아래 test_the_voc_map_seed_…). 그 밖의 칸은 1.1 그대로다.
+    assert {k: v for k, v in doc.items() if k not in ("taxonomy_version", "axes", "synonyms", "voc_map")} == {
+        k: v for k, v in TAX_1_1.items() if k not in ("taxonomy_version", "axes", "synonyms", "voc_map")}
     assert engine_client.review_mechanisms() == [{"code": m["code"], "label": m["label"]} for m in axis]
+
+
+# SignalForge 의 VOC 분류 코드 열둘(그 리포 backend/app/seeds/seed_master.py VOC_CATEGORIES 의 차례 — get_top_issues 가 category 로 내는
+# 값이다. comparison 은 이슈가 아닌 메타 태그라 그 도구의 답에서는 빠진다). 라벨 경로 4(plan §7.6)가 이 코드로 voc_map 을 찾는다.
+VOC_CATEGORIES = ("battery", "camera", "display", "performance", "software", "build_quality", "price", "design",
+                  "connectivity", "ai_features", "accessories", "comparison")
+# 정본(plan §7.6)이 예로 든 코드 가운데 택소노미에 없는 셋 — 사용자 결정 10-31 A5 ② (가)는 이것을 새로 만들지 않고 있는 코드에 사상한다.
+VOC_EXAMPLE_CODES_NOT_ADDED = ("mechanical.fracture", "interface.gap", "interface.delamination")
+
+
+def test_the_voc_map_seed_maps_the_twelve_voc_categories_onto_existing_codes_without_a_version_bump():
+    """`taxonomy.voc_map` 씨앗 열두 행(사용자 결정 10-31 A5 ② (가) — 있는 코드에 사상, 새 코드 없음 · 지표 계열이 갈리지 않게 판을 올리지
+    않는다). 행은 {voc_category, mechanisms} 이고 메커니즘은 축의 살아 있는 코드뿐이다. 물리 메커니즘이 없는 분류(소프트웨어 · 가격 ·
+    AI 기능 · 액세서리 · 경쟁사 비교)는 빈 목록으로 남긴다 — 행이 없는 것(모른다)과 다르다. 정본의 예시 넷은 닻이다 — 발열 → thermal.hotspot,
+    파손/깨짐은 failure_map 의 crack 과 같은 코드, 틈새/유격 → 간극 · 래틀, 들뜸은 failure_map 의 delamination 과 같은 접착 코드."""
+    doc = taxonomy.load_taxonomy()
+    rows = doc["voc_map"]
+    active = set(_active(doc))
+    assert tuple(row["voc_category"] for row in rows) == VOC_CATEGORIES
+    for row in rows:
+        assert set(row) == {"voc_category", "mechanisms"}, row
+        assert len(set(row["mechanisms"])) == len(row["mechanisms"]) and set(row["mechanisms"]) <= active, row
+    assert doc["taxonomy_version"] == "1.2" and not set(VOC_EXAMPLE_CODES_NOT_ADDED) & active
+    by = {row["voc_category"]: set(row["mechanisms"]) for row in rows}
+    failure = {row["ra_failure_mode_category"]: set(row["mechanisms"]) for row in doc["failure_map"]}
+    assert "thermal.hotspot" in by["performance"]
+    assert failure["crack"] <= by["build_quality"]
+    assert {"interface.clearance", "mechanical.rattle"} <= by["build_quality"]
+    assert {"interface.adhesive_area", "material.adhesive_aging"} <= by["build_quality"] & failure["delamination"]
+    assert [c for c in VOC_CATEGORIES if not by[c]] == ["display", "software", "price", "ai_features", "accessories", "comparison"]
 
 
 def test_the_mechanism_majors_agree_across_asset_normalizer_schema_and_share_only_two_names_with_domains():
