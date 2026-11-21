@@ -12,7 +12,7 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import Field, StrictBool
 from mcp.server.transport_security import TransportSecuritySettings
 
-from app import (brief, common, entry, expert_report, issues, planner, registry, review_cells, review_runner, routes, runner,
+from app import (brief, common, config, entry, expert_report, issues, planner, registry, review_cells, review_runner, routes, runner,
                  sp_subject, synth, taxonomy)
 from app import board_transform as board_transform_module
 from app import ledger as ledger_module
@@ -1468,3 +1468,39 @@ async def risk_export_report_bundle(target_key: Annotated[str, Field(description
         return ledger_routes.note_report_bundle(out, owner_sub=owner_sub, actor=actor)
 
     return await _member_read(call, target_key)
+
+
+# ---------------------------------------------------------------- 스위치 뒤의 도구(기본 꺼짐 — 꺼진 박스의 tools/list 는 종전과 같다)
+# 종합 보고서 판을 부른 사람 이름의 Report Archive 초안으로(사용자 결정 2026-11-21 — docs/ra-report-draft.md). HWAXRISK_RA_REPORT_DRAFT 가 켜진
+# 박스에서만 등록한다(기동 때 한 번 읽는다). 이름이 risk_ 로 시작한다 — 리스크 심사 좌석에는 닿지 않는다(D-18 — 엔진이 리스크 앱 도구를 변경 ·
+# 스냅샷 둘만 열고 나머지를 이름으로 막는다). 쓰기 도구라 위임으로 확인된 사람만 부른다(entry.require_delegate).
+_A_RA_VERSION = ("보낼 종합 보고서 판(risk_get_report 응답의 version) — 주면 지금 판과 같을 때만 보낸다(다르면 409 report_version_moved)."
+                 " 비우면 지금 판이다.")
+
+
+async def risk_report_to_ra(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
+                            version: Annotated[int | None, Field(description=_A_RA_VERSION)] = None) -> dict:
+    """종합 보고서 판을 Report Archive 초안으로 보내기 — 쓰기: 어느 대상의 보고서를 RA 초안으로 만들지 사용자에게 확인한 뒤 부른다, 그 대상의 지금 종합 보고서 판(risk_get_report 로 읽는 것)을 부른 사람의 RA 개인 공간에 초안으로 만든다(게시 · 태그 달기는 하지 않는다 — RA 에서 사람이 한다), 부른 사람의 등록된 포털 PAT 로만 보내고 박스의 서비스 자격으로 내려가지 않는다 — PAT 가 없으면 ra_pat_absent · 읽기 전용이면 ra_pat_read_only 로 까닭을 답하고 만들지 않는다, 한 판에 초안 하나다 — 이미 보낸 판이면 아무것도 만들지 않고 그 초안 번호를 돌려준다(created false · ra.report_id · ra.by 가 만든 사람), 여러 쪽이면 차례로 붙이고 도중에 끊기면 ra.state partial 로 남아 같은 사람이 다시 부르면 그 다음 쪽부터 잇는다, 비공개 과제는 올리지 않는다(ra_report_withheld), 편집자 이상만 부른다."""
+    return await _entry(entry.report_to_ra, target_key=target_key, version=version)
+
+
+SWITCHED_TOOLS: tuple[tuple[str, Any, Any], ...] = (
+    ("risk_report_to_ra", risk_report_to_ra, config.ra_report_draft_enabled),
+)
+
+
+def switched_tools(cfg: Any = None) -> list[str]:
+    """그 설정에서 등록될 스위치 뒤의 도구 이름."""
+    return [name for name, _fn, enabled in SWITCHED_TOOLS if enabled(cfg)]
+
+
+def register_switched_tools(server: FastMCP, cfg: Any = None) -> list[str]:
+    """스위치가 켜진 도구만 그 서버에 등록한다 — 등록한 이름을 돌려준다."""
+    names = switched_tools(cfg)
+    for name, fn, _enabled in SWITCHED_TOOLS:
+        if name in names:
+            server.tool()(fn)
+    return names
+
+
+register_switched_tools(mcp)

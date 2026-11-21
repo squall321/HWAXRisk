@@ -249,6 +249,15 @@ def set_project_subject(ident: identity.Identity, *, project_id: str, sp_task: s
     return {**out, "web": web_paths(project_id=project_id)}
 
 
+def report_to_ra(ident: identity.Identity, *, target_key: str, version: int | None = None) -> dict:
+    """`POST /api/targets/{key}/report/ra-draft` — 그 대상의 지금 종합 보고서 판을 부른 사람 이름의 Report Archive 초안으로(사용자 결정
+    2026-11-21 — 기본 꺼짐). 이미 보낸 판이면 원장의 초안 번호를 돌려준다(created false)."""
+    require_delegate(ident)
+    out = routes.report_ra_draft(target_key, version=version, ident=ident)
+    project = routes.get_store().query_one("SELECT project_id FROM rr_targets WHERE target_key = ?", (target_key,))
+    return {**out, "web": web_paths(project_id=project["project_id"] if project is not None else None, target_key=target_key)}
+
+
 def _visible(email: str, project_id: str) -> None:
     """위임으로 확인된 그 사람이 MCP 로 그 과제를 보는가 — 아니면 `not_visible`(읽기 문 mcp_scope_owner — 소유 · 구성원 · 조직 공개)."""
     routes.mcp_scope_owner("project", project_id, {"kind": "user", "email": email})

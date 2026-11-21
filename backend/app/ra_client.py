@@ -1,4 +1,4 @@
-# ReportArchive KG 인스턴스 쓰기·읽기를 게이트웨이 MCP 로 부르는 래퍼(plan §5.3.5) + 대기 op 를 보내는 쪽(RK-01) + external_sync 상태기계(§5.5.3)
+# ReportArchive KG 인스턴스 쓰기·읽기를 게이트웨이 MCP 로 부르는 래퍼(plan §5.3.5) + 대기 op 를 보내는 쪽(RK-01) + 사람 이름의 보고서 초안 채널 + external_sync 상태기계(§5.5.3)
 from __future__ import annotations
 
 import json
@@ -24,6 +24,9 @@ PROTOCOL_VERSION = "2025-06-18"
 # 계약 밖이다. 보고서는 사람 이름이다(사용자 결정 10-31 D-1 — 종합 보고서는 포털 챗 PAT 길, FU-D17).
 RA_WRITE_TOOLS = ("create_object", "update_object", "add_object_alias", "link_objects")
 RA_READ_TOOLS = ("get_object", "search_objects", "get_subgraph", "list_object_types")
+# 사람 이름의 보고서 초안 채널(RaReportClient — 사용자 결정 2026-11-21)의 계약. 초안 만들기 · 고치기 둘뿐이다 — 태그 달기 · 게시는 사람 확인이
+# 필요한 부류라 이 앱이 부르지 않는다. 박스 클라이언트(RaClient)의 계약과 겹치지 않는다(tests/test_no_write_tools).
+RA_REPORT_TOOLS = ("create_report_draft", "update_report_draft")
 
 # external_sync 재시도 규칙(plan §5.5.3) — next_at = now + min(15분 × 2^attempts, 6시간), attempts ≥ 8 이면 unavailable.
 SYNC_BASE_DELAY = 15 * 60
@@ -422,6 +425,66 @@ class RaClient:
     def add_object_alias(self, entity_id: int | str, alias: str) -> dict:
         """같은 축 안 정규화 유니크. 이미 그 엔티티의 별칭이면 멱등, 다른 엔티티와 충돌하면 error 다."""
         return self.call_tool("add_object_alias", {"object_id": int(entity_id), "alias": alias})
+
+    def close(self) -> None:
+        if self._mcp is not None:
+            self._mcp.close()
+
+
+def report_id_of(made: Any) -> int | None:
+    """RA 저장 답의 보고서 번호 — 답 꼴이 셋이라 전부 받는다(최상위 report_id 가 배포본 실측 꼴 · report.id · id — 에이전트 서버
+    deliberation._ra_report_id 와 같은 셋). 읽지 못하면 None."""
+    made = made if isinstance(made, Mapping) else {}
+    inner = made.get("report")
+    found = (inner.get("id") if isinstance(inner, Mapping) else None) or made.get("report_id") or made.get("id")
+    try:
+        return int(found) if found is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+class RaReportClient:
+    """그 사람의 포털 PAT 로 게이트웨이의 RA 보고서 초안 도구 둘(RA_REPORT_TOOLS)만 부르는 채널(사용자 결정 2026-11-21).
+
+    자격은 부르는 쪽이 넘긴 그 사람의 PAT 하나다 — 이 채널은 박스 비밀(secrets.env)도 자격 저장소도 읽지 않는다. PAT 가 없으면 아무것도
+    부르지 않는다. 답은 {'ok': True, 'result': {…}} 이거나 {'ok': False, 'code': <사유 낱말>, 'text': <글>, 'retry': bool} 이다 — 사유 낱말은
+    보내는 쪽(RK-01)과 같은 가름이다(`_result` — 전송 · 게이트웨이 · RA 세 층). `retry` 가 참이면 상대가 답하지 못한 것이라(불통 · 시간
+    초과 · 5xx) **호출이 반영됐는지 모른다**.
+    """
+
+    def __init__(self, endpoint: str, person_pat: str | None, *, client: httpx.Client | None = None,
+                 timeout: float = DEFAULT_TIMEOUT, deadline_s: float | None = None) -> None:
+        self._mcp = (McpHttpClient(endpoint, headers={"Authorization": f"Bearer {person_pat}"}, client=client, timeout=timeout,
+                                   deadline_s=deadline_s) if person_pat else None)
+
+    @property
+    def available(self) -> bool:
+        return self._mcp is not None
+
+    def _call(self, name: str, arguments: Mapping[str, Any]) -> dict:
+        if self._mcp is None:
+            return {"ok": False, "code": "unavailable", "text": "그 사람의 포털 PAT 가 없다", "retry": False}
+        if name not in RA_REPORT_TOOLS:
+            return {"ok": False, "code": "tool_not_contracted", "text": name, "retry": False}
+        try:
+            return {"ok": True, "result": _result(self._mcp.call(GATEWAY_ALIAS_PREFIX + name, arguments), name)}
+        except _Stop as stop:
+            return {"ok": False, "code": stop.code, "text": stop.text, "retry": stop.retry}
+
+    def create_draft(self, *, template_id: str, template_version: int, title: str, blocks: Mapping[str, Sequence[str]],
+                     tags: Sequence[str], dry_run: bool = False) -> dict:
+        """새 초안(1쪽) — 그 사람의 RA 개인 공간에 생긴다. `dry_run` 이면 만들지 않고 무엇이 만들어질지와 경고만 받는다(RA 는 형식이 틀린
+        블록을 경고만 내고 조용히 버린다). 게시판(boards) · 객체(entity_ids)는 싣지 않는다."""
+        args: dict[str, Any] = {"template_id": template_id, "template_version": int(template_version), "title": title,
+                                "blocks": {k: list(v) for k, v in blocks.items()}, "tags": list(tags)}
+        if dry_run:
+            args["dry_run"] = True
+        return self._call("create_report_draft", args)
+
+    def add_page(self, report_id: int, page: int, blocks: Mapping[str, Sequence[str]]) -> dict:
+        """그 초안의 `page` 쪽(1부터) — 끝 다음 쪽이면 새 쪽으로 붙고, 이미 있는 쪽이면 준 블록만 덮는다(같은 쪽을 다시 보내도 같은 결과다)."""
+        return self._call("update_report_draft", {"report_id": int(report_id), "page": int(page),
+                                                  "blocks": {k: list(v) for k, v in blocks.items()}})
 
     def close(self) -> None:
         if self._mcp is not None:
