@@ -5383,12 +5383,12 @@ def report_ra_draft(target_key: str, *, version: int | None, ident: identity.Ide
     """`POST /targets/{key}/report/ra-draft` · MCP risk_report_to_ra 의 본체 — 그 대상의 지금 종합 보고서 판을 부른 사람 이름의 RA 초안으로.
     {target_key, report_uid, version, created, warnings, ra{state, report_id, url, pages_sent, pages_total, template, by, at, error}}
     (+ 앞 시도가 RA 에 초안을 남겼을 수 있으면 orphan_possible). 이미 보낸 판이면 아무것도 부르지 않고 원장을 돌려준다(created false)."""
-    _require_user(ident)
+    # 쓰기 문이 먼저다 — 남에게는 없는 대상과 같은 404, 보기에게는 403 이다(문이 꺼져 있어도 그 대상이 있는지를 흘리지 않는다).
+    email, target = _editable_target(target_key, ident)
     if not config.ra_report_draft_enabled():
         raise AppError("ra_report_off",
                        "종합 보고서를 RA 초안으로 보내는 문이 이 박스에서 꺼져 있다(기본값) — 켜려면 knobs.env 에"
                        " HWAXRISK_RA_REPORT_DRAFT=1 을 적고 앱을 다시 띄운다.", 409)
-    email, target = _editable_target(target_key, ident)
     store = get_store()
     report = synth_module.report_source(store, target_key)
     if report is None:
