@@ -972,10 +972,27 @@ CREATE INDEX IF NOT EXISTS ix_rr_ledger_exports_target ON rr_ledger_exports(targ
 """
 _DDL_V8: list[str] = _split_statements(_DDL_V8_SQL)
 
+# v9 — 종합 보고서 판을 Report Archive 초안으로 보낸 기록(사용자 결정 2026-11-21 — 문만 짓고 기본은 끈다, docs/ra-report-draft.md). 재설계 M4 가
+# v6 에 두기로 적었던 rr_reports.ra_* 다(v6 ~ v8 은 다른 일이 먼저 썼다). 설계서(spec-wp4 2.3)의 자동 전송 칸(ra_attempts · ra_next_at)은 없다 —
+# 저절로 보내지 않고 사람이 부를 때만 그 사람의 자격으로 보낸다. 한 판에 초안 하나다. 이 박스의 RA · 보낸 사람의 개인 공간의 번호라 반출 ·
+# 들여오기에 싣지 않는다(app/export.py REPORT_RA_COLUMNS). main 에 오르는 날 tests/test_store.py 의 PUSHED_DDL_SHA256[9] 가 굳는다.
+_DDL_V9_SQL = """
+ALTER TABLE rr_reports ADD COLUMN ra_state TEXT;          -- NULL(보낸 적 없다) · sending(보내는 중 — 결과를 모르는 시도도) · partial(초안은 섰고 쪽이 남았다) · sent
+ALTER TABLE rr_reports ADD COLUMN ra_report_id INTEGER;   -- RA 초안 번호 — 보낸 사람의 RA 개인 공간에 있다
+ALTER TABLE rr_reports ADD COLUMN ra_url TEXT;            -- RA 가 준 주소(/w/<공간>/reports/<번호>)
+ALTER TABLE rr_reports ADD COLUMN ra_pages_sent INTEGER;  -- RA 에 실린 쪽 수
+ALTER TABLE rr_reports ADD COLUMN ra_pages_total INTEGER; -- 보낼 쪽 수(앱의 쪽을 RA 의 항목 상한으로 다시 나눈 것)
+ALTER TABLE rr_reports ADD COLUMN ra_template TEXT;       -- 쓴 템플릿 '<id>@<판>'
+ALTER TABLE rr_reports ADD COLUMN ra_by TEXT;             -- 보낸 사람(email) — 그 사람의 자격으로만 보낸다
+ALTER TABLE rr_reports ADD COLUMN ra_at INTEGER;          -- 마지막으로 보내기를 시작한 시각(sending 이 낡았는지 본다)
+ALTER TABLE rr_reports ADD COLUMN ra_error TEXT;          -- 마지막 실패의 까닭('<낱말>: <글>')
+"""
+_DDL_V9: list[str] = _split_statements(_DDL_V9_SQL)
+
 # 버전 오름차순. 한 버전 = 한 트랜잭션. 허용 연산은 CREATE TABLE IF NOT EXISTS · ADD COLUMN · CREATE INDEX IF NOT EXISTS 뿐(plan §5.2.5 (6)).
 # 한 번 나간 버전의 문장은 고치지 않는다 — tests/test_store.py 가 버전마다 DDL 해시를 못 박는다.
 MIGRATIONS: list[tuple[int, list[str]]] = [(1, _DDL_V1), (2, _DDL_V2), (3, _DDL_V3), (4, _DDL_V4), (5, _DDL_V5),
-                                           (6, _DDL_V6), (7, _DDL_V7), (8, _DDL_V8)]
+                                           (6, _DDL_V6), (7, _DDL_V7), (8, _DDL_V8), (9, _DDL_V9)]
 
 # ---------------------------------------------------------------- 이행 안전(WP5a R3 · 반대 검토 X2-01·X2-02)
 # 이행 전체(버전 읽기 → 사본 → 버전별 트랜잭션 → 사본 정리)를 감싸는 파일 잠금. 기다린다 — HEAXHub 는 헬스가 안 오면 같은

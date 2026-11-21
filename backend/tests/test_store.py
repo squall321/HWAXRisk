@@ -273,6 +273,9 @@ PUSHED_DDL_SHA256 = {
     # v8 — 판정표 원장(HWAXPortal docs/request-1117 RK-01 ~ RK-05). 판을 더하는 커밋이 해시를 같이 적는다 — main 에 오르는 날 굳고 그 뒤로는 고치지
     # 않는다. 바꿀 것은 v9 에 넣는다(재설계 M4 의 rr_reports.ra_* 도 v9).
     8: "8bc7b692591776f474116e485ebfd06354a2be0996ee1c0ad8951357bd88cf31",
+    # v9 — 종합 보고서 판을 RA 초안으로 보낸 기록(rr_reports.ra_* 아홉 칸 — 사용자 결정 2026-11-21, docs/ra-report-draft.md). 판을 더하는 커밋이
+    # 해시를 같이 적는다 — main 에 오르는 날 굳고 그 뒤로는 고치지 않는다. 바꿀 것은 v10 에 넣는다.
+    9: "f7a5b33b90e365bc3022428091ab4021c82e8b6f0ef6c36803feb25676babcee",
 }
 SHARED_TABLES = {"rr_dim_vocab", "rr_delta_priors", "rr_rules", "rr_metrics"}
 
@@ -693,6 +696,11 @@ V5_INDEXES = {
 V5_LEFT_OUT = {"rr_roster": {"input_gaps_json"}, "rr_review_cells": {"input_gap_json", "route_det", "route_llm",
                                                                       "audit_kind", "audit_result"},
                "rr_reports": {"ra_entity_id", "ra_report_id"}, "rr_summaries": {"n_rows_omitted"}}
+# v9 가 rr_reports 에 더한 칸(RA 초안 기록 — 사용자 결정 2026-11-21). 앞 판의 시험은 이 칸을 뺀 모양을 본다(v5 가 넣지 않기로 했던
+# ra_report_id 는 v9 가 제 판에서 더했다 — 앞 판의 블록이 바뀐 것이 아니다).
+V9_REPORT_COLUMNS = {"ra_state", "ra_report_id", "ra_url", "ra_pages_sent", "ra_pages_total", "ra_template", "ra_by", "ra_at",
+                     "ra_error"}
+LATER_COLUMNS = {"rr_reports": V9_REPORT_COLUMNS}
 
 
 def test_v5_is_the_m3_block_with_the_contract_column_names(risk_store, tmp_path):
@@ -714,7 +722,7 @@ def test_v5_is_the_m3_block_with_the_contract_column_names(risk_store, tmp_path)
 
     db = tmp_path / "risk_review.db"
     for table, cols in V5_COLUMNS.items():
-        assert _columns(db, table) == cols, table
+        assert _columns(db, table) - LATER_COLUMNS.get(table, set()) == cols, table
     con = sqlite3.connect(db)
     try:
         for table, keys in V5_PRIMARY_KEYS.items():
@@ -736,7 +744,8 @@ def test_v5_is_the_m3_block_with_the_contract_column_names(risk_store, tmp_path)
     for table, cols in V5_ADDED_COLUMNS.items():
         assert cols <= _columns(db, table)
     for table, cols in V5_LEFT_OUT.items():
-        assert not cols & _columns(db, table), table
+        assert not cols & (_columns(db, table) - LATER_COLUMNS.get(table, set())), table
+    assert not any("ADD COLUMN ra_" in sql or " ra_report_id" in sql for sql in v5)
     # rr_jobs.mode 의 넓힌 어휘는 굳은 v4 주석 대신 러너 상수에 있다(M3.md 4.1) — NULL 은 panels 로 읽힌다.
     from app import runner
 
@@ -845,7 +854,7 @@ def test_v6_is_one_sp_task_column_and_its_index_on_projects(risk_store, tmp_path
     finally:
         con.close()
     assert not {"sp_round", "round"} & _columns(db, "rr_projects")
-    assert not {"ra_entity_id", "ra_report_id"} & _columns(db, "rr_reports")
+    assert not any("rr_reports" in sql for sql in v6)                             # ra_* 는 이 판의 것이 아니다(v9)
 
 
 def test_a_v5_db_rises_to_v6_once_with_one_v5_copy(tmp_path):
@@ -919,7 +928,7 @@ def test_v7_is_the_board_transform_registry_and_one_location_column_on_findings_
     finally:
         con.close()
     assert "rr_board_transforms" in TABLE_ORDER and "rr_board_transforms" not in LOCAL_ONLY_TABLES
-    assert not {"ra_entity_id", "ra_report_id"} & _columns(db, "rr_reports")
+    assert not any("rr_reports" in sql for sql in v7)                             # ra_* 는 이 판의 것이 아니다(v9)
 
 
 def test_a_v6_db_rises_to_v7_once_with_one_v6_copy(tmp_path):
@@ -991,7 +1000,7 @@ def test_v8_is_the_ledger_block_of_new_tables_only(risk_store, tmp_path):
     finally:
         con.close()
     assert set(TABLE_ORDER[-len(V8_TABLES):]) == V8_TABLES and not LOCAL_ONLY_TABLES & V8_TABLES
-    assert not {"ra_entity_id", "ra_report_id"} & _columns(db, "rr_reports")
+    assert not any("rr_reports" in sql for sql in v8)                             # ra_* 는 이 판의 것이 아니다(v9)
 
 
 def test_a_v7_db_rises_to_v8_once_with_one_v7_copy(tmp_path):
@@ -1016,10 +1025,71 @@ def test_a_v7_db_rises_to_v8_once_with_one_v7_copy(tmp_path):
         store = RiskStore(db)
         store.open()
         try:
+            store_module.MIGRATIONS = original[:8]
             assert store.migrate() == 8
             assert store.query_one("SELECT cluster_key FROM rr_registry")["cluster_key"] == "ck1"
             assert all(store.query_one(f"SELECT COUNT(*) AS n FROM {t}")["n"] == 0 for t in V8_TABLES)
         finally:
+            store_module.MIGRATIONS = original
             store.close()
         copies = [p.name for p in tmp_path.glob("risk_review.db.pre-migrate-*")]
         assert len(copies) == 1 and copies[0].startswith("risk_review.db.pre-migrate-v7-"), copies
+
+
+# ---------------------------------------------------------------- v9 — 종합 보고서 판의 RA 초안 기록(docs/ra-report-draft.md)
+def test_v9_is_nine_nullable_ra_columns_on_reports_and_nothing_else(risk_store, tmp_path):
+    """v9 는 rr_reports 에 RA 초안 기록 아홉 칸을 더할 뿐이다(허용 연산 ADD COLUMN — 새 표 · 색인 없음). 칸은 전부 NULL 허용 · 기본값 없음이라
+    옛 판은 '보낸 적 없다' 로 읽힌다. 설계서의 자동 전송 칸(ra_attempts · ra_next_at)과 ra_entity_id 는 없다 — 저절로 보내지 않는다. 그 칸들은
+    이 박스의 것이라 반출 · 들여오기에 싣지 않는다."""
+    from app import export
+
+    assert [v for v, _ in MIGRATIONS][:9] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    v9 = MIGRATIONS[8][1]
+    assert all(sql.startswith("ALTER TABLE rr_reports ADD COLUMN ra_") for sql in v9) and len(v9) == 9
+    assert {re.match(r"ALTER TABLE rr_reports ADD COLUMN (\w+)", sql).group(1) for sql in v9} == V9_REPORT_COLUMNS
+    assert V9_REPORT_COLUMNS == set(export.REPORT_RA_COLUMNS)
+    db = tmp_path / "risk_review.db"
+    con = sqlite3.connect(db)
+    try:
+        info = {r[1]: r for r in con.execute("PRAGMA table_info(rr_reports)")}
+    finally:
+        con.close()
+    assert V9_REPORT_COLUMNS <= set(info)
+    assert all((info[c][3], info[c][4]) == (0, None) for c in V9_REPORT_COLUMNS)           # NOT NULL 아님 · 기본값 없음
+    assert {info[c][2] for c in ("ra_report_id", "ra_pages_sent", "ra_pages_total", "ra_at")} == {"INTEGER"}
+    assert not {"ra_entity_id", "ra_attempts", "ra_next_at"} & set(info)
+    assert export._EXPORT_SKIP_COLUMNS["rr_reports"] == export._IMPORT_DROP_COLUMNS["rr_reports"] == export.REPORT_RA_COLUMNS
+
+
+def test_a_v8_db_rises_to_v9_once_with_one_v8_copy(tmp_path):
+    """행이 든 v8 DB 가 옛 보고서 판을 그대로 둔 채 v9 로 오르고 출발 버전 사본(pre-migrate-v8-*) 하나만 남는다. 두 번째 기동은 아무것도 하지
+    않는다. 옛 판의 RA 칸은 전부 비어 있다(보낸 적 없다)."""
+    from app import risk_store as store_module
+
+    db = tmp_path / "risk_review.db"
+    v8 = RiskStore(db)
+    v8.open()
+    original = store_module.MIGRATIONS
+    try:
+        store_module.MIGRATIONS = original[:8]
+        assert v8.migrate() == 8
+        v8.execute("INSERT INTO rr_reports(report_uid, target_key, owner_sub, version_no, trigger, flow, level, level_label,"
+                   " narrative_state, title, counts_json, closure_hash, cells_hash, registry_hash, pages_gz, pages_n, content_hash,"
+                   " created_at) VALUES ('rp-1','snap:s1','u',1,'manual','cells','C2','C2','none','t','{}','c','h','r',x'00',1,'x',1)")
+    finally:
+        store_module.MIGRATIONS = original
+        v8.close()
+    assert not V9_REPORT_COLUMNS & _columns(db, "rr_reports")
+
+    for _ in range(2):
+        store = RiskStore(db)
+        store.open()
+        try:
+            assert store.migrate() == 9
+            row = dict(store.query_one("SELECT * FROM rr_reports"))
+            assert (row["report_uid"], row["version_no"], row["title"]) == ("rp-1", 1, "t")
+            assert all(row[c] is None for c in V9_REPORT_COLUMNS)
+        finally:
+            store.close()
+        copies = [p.name for p in tmp_path.glob("risk_review.db.pre-migrate-*")]
+        assert len(copies) == 1 and copies[0].startswith("risk_review.db.pre-migrate-v8-"), copies
