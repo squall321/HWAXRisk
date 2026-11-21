@@ -1306,6 +1306,10 @@ E5_POSITIVE_STATUSES = ("open", "verified")
 # 회수 검색에서 항상 빼는 상태 태그 3종(plan §5.6.3 '상태 필터') — 기각·철회·대체된 발언은 돌아오지 않는다.
 RECALL_EXCLUDE_TAGS: tuple[str, ...] = ("status:dismissed", "status:rejected_in_panel", "status:superseded")
 E5_NEGATIVE_STATUSES = ("rejected_in_panel", "dismissed")
+# 좌석 기억(E7)의 앱 DB 경로가 `narr:` 로 실을 수 있는 finding 의 상태(plan §5.6.3 '상태 필터') — 살아 있는 것만이다. 기각 · 패널 기각 ·
+# 대체된 자기 발언이 좌석 기억으로 돌아오면 반증 고리가 돌지 않는다(그 사실이 필요한 자리는 E5− 하나다). AIDataHub 경로는 같은 조건을
+# 제외 태그(RECALL_EXCLUDE_TAGS)로 건다.
+E7_LIVE_STATUSES = ("open", "verified", "mitigated")
 # AIDataHub 회수(서술 경로 · 좌석 기억 2차 경로)는 찾기를 보는 과제로 좁히는 클라이언트로만 한다 — 클라이언트가 `supports_project_filter`
 # (찾기 인자 project_ids 를 받아 그 과제의 레코드만 돌려준다)를 밝혀야 한다. 밝히지 않은 클라이언트를 넘기면 그 경로를 건너뛰고 이
 # 까닭을 남긴다 — 전체 색인을 찾지 않는다(D46). 지금의 AdhClient 는 밝히지 않는다.
@@ -1811,11 +1815,11 @@ def _quoted_excerpt(text: Any, room: int) -> tuple[str, str | None]:
 PRIOR_DEFINITION = "[이전 정의] "
 
 
-def _seat_line(store, row, excerpt: str, line_max: int = E7_SEAT_LINE, *, marker: str = "") -> tuple[str, str | None]:
+def _seat_line(store, row, excerpt: str, line_max: int = E7_SEAT_LINE, *, finding_id: str,
+               marker: str = "") -> tuple[str, str | None]:
     """좌석 줄 — `[<표지>] narr:<opinion_id>#<finding_id> | <agent_key> | <과제코드>/<target 앞12> | «<발췌>»` ≤ line_max 자.
-    (줄, 발췌를 자리표시자로 바꿨으면 그 어휘 id). 표지(`marker`)는 발췌 자리에서 뺀다."""
-    findings = _j(row["raised_finding_ids_json"], [])
-    finding_id = str(findings[0]) if isinstance(findings, list) and findings else ""
+    (줄, 발췌를 자리표시자로 바꿨으면 그 어휘 id). 표지(`marker`)는 발췌 자리에서 뺀다. `finding_id` 는 그 의견이 올린 finding 가운데
+    살아 있는 첫 것이다(`_live_findings`)."""
     project_code = _project_code(store, row["project_id"] if "project_id" in row.keys() else None)
     prefix = (f"{marker}narr:{row['opinion_id']}#{finding_id} | {row['agent_key']} | "
               f"{project_code}/{_s(row['target_key'])[:12]} | ")
@@ -1850,6 +1854,8 @@ def _seat_memory_line(store, agent_key: str, target_key: str, lineage: set[str],
     # 타깃 소유자가 구성원인 과제의 의견만 — 종전에는 같은 좌석의 의견을 소유자 누구든 읽어 남의 과제 발언이 이 패널의
     # 프롬프트와 보고서에 실렸다(D45). 타깃 행이 없어 과제를 모르는 의견도 싣지 않는다. 코퍼스에서 빠진 과제(§0.6 — 사람이 뺐거나
     # 회수했다)의 의견과 발췌가 빈 의견도 싣지 않는다 — 더 새 그 의견이 진짜 기억을 밀어내 «» 나 뺀 과제의 발언이 실렸다(조합 검토 M8).
+    # 올린 finding 가운데 살아 있는 것(E7_LIVE_STATUSES · recall_eligible=1)이 하나도 없는 의견도 후보가 아니다(plan §5.6.3 상태 필터 —
+    # BE-10). 종전에는 이 경로가 상태를 보지 않아 기각 · 패널 기각 · 대체된 자기 발언이 좌석 기억으로 돌아왔다.
     owner = _s(ctx["target"]["owner_sub"])
     rows = store.query(
         "SELECT o.opinion_id, o.agent_key, o.target_key, o.raised_finding_ids_json, o.excerpt_for_rag, "
@@ -1862,35 +1868,38 @@ def _seat_memory_line(store, agent_key: str, target_key: str, lineage: set[str],
         "AND TRIM(COALESCE(o.excerpt_for_rag, '')) <> ''",
         (agent_key, target_key, owner, owner),
     )
-    if rows:
-        def rank(row):
+    live = [(row, found) for row in rows if (found := _live_findings(store, _j(row["raised_finding_ids_json"], [])))]
+    if live:
+        def rank(item):
+            row, found = item
             in_lineage = 0 if row["project_id"] in lineage else 1
-            overlap = 1
-            if subjects:
-                finding_subjects = _finding_subjects(store, _j(row["raised_finding_ids_json"], []))
-                overlap = 0 if finding_subjects & subjects else 1
+            overlap = 0 if subjects and {subject for _id, subject in found if subject} & subjects else 1
             return (in_lineage, overlap, -(row["created_at"] or 0), _s(row["opinion_id"]))
-        best = sorted(rows, key=rank)[0]
+        best, found = sorted(live, key=rank)[0]
         # 판을 둘 다 알 때만 견준다 — 한쪽이라도 모르면(옛 의견 · 역할 글 없는 로스터) 바뀌었다고 적지 않는다(모름을 '바뀜' 으로 쓰지 않는다).
         now = store.query_one("SELECT persona_rev FROM rr_roster WHERE target_key = ? AND agent_key = ?",
                               (target_key, agent_key))
         then, current = _s(best["persona_rev"]), _s(now["persona_rev"]) if now is not None else ""
         marker = PRIOR_DEFINITION if then and current and then != current else ""
-        return _seat_line(store, best, _s(best["excerpt_for_rag"]), line_max, marker=marker)
+        return _seat_line(store, best, _s(best["excerpt_for_rag"]), line_max, finding_id=found[0][0], marker=marker)
     recalled = _adh_seat_memory(store, adh, agent_key, ctx, line_max)
     if recalled is not None:
         return recalled
     return f"[{agent_key}: 이전 발언 없음]", None
 
 
-def _finding_subjects(store, finding_ids: Any) -> set[str]:
+def _live_findings(store, finding_ids: Any) -> list[tuple[str, str]]:
+    """의견이 올린 finding 가운데 좌석 기억으로 실을 수 있는 것 — (finding_id, subject_key), 올린 차례 그대로다. 상태가 살아 있고
+    (E7_LIVE_STATUSES) recall_eligible=1 인 것만이다(plan §5.6.3). 원자 행이 없는 id 는 상태를 모르므로 싣지 않는다. 앞 20개만 본다(종전
+    주체 대조와 같은 폭)."""
     if not isinstance(finding_ids, list) or not finding_ids:
-        return set()
+        return []
     ids = [str(x) for x in finding_ids][:20]
-    marks = ",".join("?" for _ in ids)
     rows = store.query(
-        f"SELECT subject_key FROM rr_findings WHERE finding_id IN ({marks})", ids)
-    return {_s(r["subject_key"]) for r in rows if r["subject_key"]}
+        f"SELECT finding_id, subject_key FROM rr_findings WHERE finding_id IN ({','.join('?' for _ in ids)})"
+        f" AND recall_eligible = 1 AND status IN ({','.join('?' for _ in E7_LIVE_STATUSES)})", [*ids, *E7_LIVE_STATUSES])
+    subject_of = {_s(r["finding_id"]): _s(r["subject_key"]) for r in rows}
+    return [(fid, subject_of[fid]) for fid in ids if fid in subject_of]
 
 
 def _adh_seat_memory(store, adh, agent_key: str, ctx, line_max: int = E7_SEAT_LINE) -> tuple[str, str | None] | None:

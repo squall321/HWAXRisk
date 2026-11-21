@@ -86,6 +86,15 @@ def _opinion(store, opinion_id: str, target_key: str, owner: str, agent_key: str
         " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (opinion_id, target_key, f"pan-{opinion_id}", owner, agent_key, "mech", "primary", 1, "{}", "conditional",
          json.dumps([f"pan-{opinion_id}#F1"]), f"{opinion_id} 의 발췌", created_at))
+    # 의견이 올린 finding 의 원자 행 — 생산자(narrative.persist_panel)는 둘을 함께 쓴다. 좌석 기억은 살아 있는 원자가 있는 의견만 싣는다
+    # (plan §5.6.3 상태 필터 — 행이 없으면 상태를 몰라 싣지 않는다).
+    target = store.query_one("SELECT project_id FROM rr_targets WHERE target_key = ?", (target_key,))
+    project_id = target["project_id"] if target is not None else "p-no-target"     # 대상 행이 없는 의견(과제를 모른다)도 짓는다
+    store.execute(
+        "INSERT INTO rr_findings(finding_id, claim_uid, target_key, panel_id, project_id, owner_sub, direction, subject_key,"
+        " cluster_key, finding_json, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        (f"pan-{opinion_id}#F1", f"pan-{opinion_id}#F1", target_key, f"pan-{opinion_id}", project_id, owner, "risk",
+         "ck:seat-memory", f"clu-{opinion_id}", "{}", "open", created_at))
 
 
 def _registry(store, target_key: str, owner: str, cluster_key: str, subject_key: str) -> None:
