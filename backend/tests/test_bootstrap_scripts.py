@@ -295,6 +295,101 @@ def test_ra_reports_drift_without_calling_update(monkeypatch, capsys, fake_ra):
     assert all(method in ("GET", "POST") for method, _ in fake_ra.calls)
 
 
+# ---------------------------------------------------------------- RA — 미리보기의 축 가름(있는 것 · 만들 것 · 겹칠 수 있는 것)
+def test_ra_assumed_axes_are_exactly_the_ones_the_relations_point_at():
+    """가정하는 기존 축 일곱은 관계 표가 양끝으로 가리키는 축 가운데 이 스크립트가 만들지 않는 것 전부다 — 관계 표가 바뀌면 함께 바뀐다."""
+    pointed = {slug for r in ra_boot.RELATIONS for slug in (*r["src_axis_slugs"], *r["dst_axis_slugs"])}
+    assert set(ra_boot.ASSUMED_AXES) == pointed - set(ra_boot.PLANNED_AXES)
+    assert ra_boot.ASSUMED_AXES == ("project", "part", "model", "failure_mode", "defect", "incident", "test_run")
+    assert set(ra_boot.AXIS_WORDS) == set(ra_boot.PLANNED_AXES) | set(ra_boot.ASSUMED_AXES)
+
+
+def test_ra_dry_run_sorts_the_axes_into_present_create_and_overlap(monkeypatch, capsys, fake_ra):
+    """미리보기는 우리가 기대는 축 열셋(만들 여섯 + 가정하는 기존 일곱)을 갈라 말한다 — 있는 것(라벨 · 상태와 함께) · 만들 것 · 가정했는데
+    없는 것 · 이름이나 라벨이 비슷해 겹칠 수 있는 것. 겹침이 없는 박스는 종전과 같은 종료 코드 0 이고, 보관된 축까지 읽는다(보관된 같은 뜻의
+    축이 기본 목록에서는 숨는다 — RA GET /api/entity-types 의 include_archived)."""
+    monkeypatch.setenv(ra_boot.CRED_ENV, RA_TOKEN)
+    fake_ra.types["model"]["status"] = "archived"
+    seen: list[str] = []
+    transport = httpx.MockTransport(lambda request: (seen.append(str(request.url)), fake_ra.handler(request))[1])
+    assert ra_boot.main(["--base", "https://ra.test"], client=httpx.Client(transport=transport)) == 0
+
+    axes = _stdout_json(capsys)["axes"]
+    assert axes["create"] == list(ra_boot.PLANNED_AXES)
+    assert [row["slug"] for row in axes["present"]] == list(ra_boot.ASSUMED_AXES)
+    assert {row["role"] for row in axes["present"]} == {"assumed"}
+    by = {row["slug"]: row for row in axes["present"]}
+    assert by["project"] == {"slug": "project", "label": "project 축", "status": "active", "role": "assumed"}
+    assert by["model"]["status"] == "archived"
+    assert axes["assumed_missing"] == [] and axes["overlap"] == [] and axes["blocked"] is None
+    assert "https://ra.test/api/entity-types?include_archived=true" in seen
+
+
+def test_ra_preview_names_a_same_meaning_type_and_apply_stops_until_the_explicit_flag(monkeypatch, capsys, fake_ra):
+    """SP 온톨로지 수신(RA v0.175.0)으로 같은 뜻의 타입이 나란히 설 수 있다 — 미리보기가 그 후보를 까닭과 함께 말하고(접두 · 구분자만 다른
+    slug · slug 낱말 · 같은 라벨 · 라벨 낱말), 후보가 있으면 `--apply` 는 아무것도 만들지 않고 종료 코드 4 로 멈춘다. 사람이 후보를 보고
+    정한 뒤 `--allow-overlap` 을 줄 때만 넘어간다. 닮지 않은 타입(department — part 를 글자로만 품는다)은 후보가 아니다."""
+    monkeypatch.setenv(ra_boot.CRED_ENV, RA_TOKEN)
+    fake_ra.types["project"]["label"] = "프로젝트"
+    fake_ra.seed_type("plm_task", label="과제")                    # 과제 — slug 낱말 task · 라벨 낱말 과제
+    fake_ra.seed_type("sp_part", label="SP 부품", status="archived")  # 부품 — 접두만 다른 slug
+    fake_ra.seed_type("test_type", label="시험종류")                # 시험 — 라벨 낱말(사람이 보고 가른다)
+    fake_ra.seed_type("specialist", label="전문가")                 # 만들 축 expert 와 같은 라벨
+    fake_ra.seed_type("department", label="부서")
+
+    assert ra_boot.main(["--base", "https://ra.test"], client=fake_ra.client()) == 4
+    preview = _stdout_json(capsys)
+    overlap = {(o["axis"], o["other"]): o for o in preview["axes"]["overlap"]}
+    assert set(overlap) == {("project", "plm_task"), ("part", "sp_part"), ("test_run", "test_type"), ("expert", "specialist")}
+    assert overlap[("project", "plm_task")] == {
+        "axis": "project", "role": "assumed", "other": "plm_task", "other_label": "과제", "other_status": "active",
+        "why": ["slug_word:task", "label_word:과제"]}
+    assert overlap[("part", "sp_part")]["why"][0] == "slug" and overlap[("part", "sp_part")]["other_status"] == "archived"
+    assert overlap[("test_run", "test_type")]["why"] == ["slug_word:test", "label_word:시험"]
+    assert overlap[("expert", "specialist")] == {
+        "axis": "expert", "role": "planned", "other": "specialist", "other_label": "전문가", "other_status": "active",
+        "why": ["label"]}
+    assert preview["axes"]["blocked"] == "axis_overlap" and preview["mode"] == "dry-run"
+
+    fake_ra.calls.clear()
+    assert ra_boot.main(["--base", "https://ra.test", "--apply"], client=fake_ra.client()) == 4
+    captured = capsys.readouterr()
+    blocked = json.loads(captured.out)
+    assert blocked["mode"] == "apply" and blocked["axes"]["blocked"] == "axis_overlap"
+    assert blocked["created"] == {"types": 0, "props": 0, "relations": 0, "rel_props": 0}
+    assert "--allow-overlap" in captured.err and "plm_task" in captured.err
+    assert {method for method, _ in fake_ra.calls} == {"GET"}          # 멈춘 apply 는 아무것도 쓰지 않는다
+
+    assert ra_boot.main(["--base", "https://ra.test", "--apply", "--allow-overlap"], client=fake_ra.client()) == 0
+    allowed = _stdout_json(capsys)
+    assert allowed["created"] == _totals() and allowed["axes"]["blocked"] is None
+    assert len(allowed["axes"]["overlap"]) == 4                         # 넘어가도 후보는 그대로 말한다
+    # 다시 미리보면 만든 여섯이 '있는 것' 으로 옮겨 간다.
+    assert ra_boot.main(["--base", "https://ra.test", "--allow-overlap"], client=fake_ra.client()) == 0
+    again = _stdout_json(capsys)["axes"]
+    assert again["create"] == [] and [r["slug"] for r in again["present"] if r["role"] == "planned"] == list(ra_boot.PLANNED_AXES)
+
+
+def test_ra_apply_stops_when_an_assumed_axis_is_missing_and_no_flag_lets_it_through(monkeypatch, capsys, fake_ra):
+    """관계 표는 기존 축 일곱을 양끝으로 가리키는데 RA 는 관계 종류를 만들 때 축 slug 가 있는지 보지 않는다 — 없는 축을 가리키는 관계가
+    조용히 서고 그 선은 영영 걸리지 않는다. 그래서 가정한 축이 하나라도 없으면 `--apply` 는 쓰기 전에 멈춘다(종료 코드 4). 이것은
+    `--allow-overlap` 으로도 넘어가지 않는다 — 축을 먼저 정해야 한다. 그 축과 닮은 타입이 있으면 후보로 함께 말한다."""
+    monkeypatch.setenv(ra_boot.CRED_ENV, RA_TOKEN)
+    del fake_ra.types["test_run"]
+    fake_ra.seed_type("sp_test", label="시험")
+
+    for argv in (["--base", "https://ra.test"], ["--base", "https://ra.test", "--apply", "--allow-overlap"]):
+        fake_ra.calls.clear()
+        assert ra_boot.main(argv, client=fake_ra.client()) == 4
+        captured = capsys.readouterr()
+        axes = json.loads(captured.out)["axes"]
+        assert axes["assumed_missing"] == ["test_run"] and axes["blocked"] == "assumed_axis_missing"
+        assert [(o["axis"], o["other"], o["why"]) for o in axes["overlap"]] == [
+            ("test_run", "sp_test", ["slug_word:test", "label_word:시험"])]
+        assert {method for method, _ in fake_ra.calls} == {"GET"}
+    assert "test_run" in captured.err and "verified_by" in captured.err    # 어느 관계가 그 축을 가리키는지 말한다
+
+
 # ---------------------------------------------------------------- AIDataHub MCP 모형
 class FakeAdh:
     """게이트웨이 MCP 의 최소 모형 — doc_type·에이전트를 담아 두 번째 실행의 멱등을 본다."""

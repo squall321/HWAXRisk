@@ -1,24 +1,31 @@
 #!/usr/bin/env python3
-# ReportArchive 온톨로지 부트스트랩 — 신규 6축·12관계를 멱등 생성하고 정의 차이는 drift 로 보고만 한다(plan §5.3.1~§5.3.4)
+# ReportArchive 온톨로지 부트스트랩 — 신규 6축·12관계를 멱등 생성하고 정의 차이는 drift 로, 같은 뜻일 수 있는 축은 겹침 후보로 보고한다(plan §5.3.1~§5.3.4)
 """실행자 셸 전용 스크립트다. 앱 런타임(`ra_client.py`)은 이 파일도 `RA_ADMIN_PAT` 도 부르지 않는다.
 
-    RA_ADMIN_PAT=rat_… python backend/scripts/bootstrap_ra_ontology.py --base <RA REST 오리진> [--apply]
+    RA_ADMIN_PAT=rat_… python backend/scripts/bootstrap_ra_ontology.py --base <RA REST 오리진> [--apply [--allow-overlap]]
 
-절차(plan §5.3.4).
- (1) `GET /api/entity-types` · `GET /api/relation-types` 로 현재 목록을 읽는다.
+절차(plan §5.3.4 — 박스 절차는 docs/ra-ontology-bootstrap.md).
+ (1) `GET /api/entity-types?include_archived=true` · `GET /api/relation-types` 로 현재 목록을 읽는다(보관된 축까지).
  (2) 아래 상수표(AXES · PROPS · RELATIONS · REL_PROPS)와 대조해 **없는 것만** 생성 후보로 만든다.
  (3) 있는 것의 정의가 다르면 `drift` 로 보고만 하고 update 계열(PATCH)은 절대 부르지 않는다.
- (4) 기본은 dry-run 이고 `--apply` 일 때만 축 → 축 속성 → 관계 종류 → 관계 속성 순서로 생성한다.
- (5) `{created, skipped, drift, …}` JSON 을 내고 drift 가 있으면 종료 코드 2 다.
- (6) 기존 축·관계는 읽기만 한다 — `--apply` 는 전후 덤프를 비교해 무변경을 함께 보고한다.
+ (4) 우리가 기대는 축 열셋(만들 여섯 + 관계가 가리키는 기존 일곱)을 `axes` 로 갈라 말한다 — 있는 것(present) · 만들 것(create) ·
+     가정했는데 없는 것(assumed_missing) · 이름이나 라벨이 비슷해 같은 뜻일 수 있는 다른 타입(overlap, 까닭과 함께). RA v0.175.0 부터
+     SP 온톨로지 수신으로 같은 뜻의 타입이 나란히 설 수 있다 — 그대로 만들면 축이 둘이 되고 보고서 태그 · 관계가 갈린다.
+ (5) 기본은 dry-run(미리보기)이고 `--apply` 일 때만 축 → 축 속성 → 관계 종류 → 관계 속성 순서로 생성한다. 겹침 후보가 있으면
+     `--apply` 는 아무것도 쓰지 않고 멈춘다 — 사람이 후보를 보고 정한 뒤 `--allow-overlap` 을 줄 때만 넘어간다. 가정한 축이 없으면
+     어떤 플래그로도 넘어가지 않는다(RA 는 관계 종류의 축 slug 가 있는지 보지 않아, 없는 축을 가리키는 관계가 조용히 선다).
+ (6) `{created, skipped, drift, axes, …}` JSON 을 내고 drift 가 있으면 종료 코드 2 다.
+ (7) 기존 축·관계는 읽기만 한다 — `--apply` 는 전후 덤프를 비교해 무변경을 함께 보고한다.
 
-종료 코드. 0 정상 · 1 호출·인자 실패 · 2 drift 있음 · 3 자격(RA_ADMIN_PAT) 없음(호출 0건).
+종료 코드. 0 정상 · 1 호출·인자 실패 · 2 drift 있음 · 3 자격(RA_ADMIN_PAT) 없음(호출 0건) · 4 축 겹침 후보 또는 가정한 축 없음
+(미리보기는 알리고, `--apply` 는 쓰지 않고 멈춘다 — 4 가 2 보다 먼저다).
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
 import sys
 from typing import Any, Mapping, Sequence
 
@@ -249,6 +256,28 @@ REL_PROPS: dict[str, tuple[dict, ...]] = {
 
 PLANNED_AXES = tuple(a["slug"] for a in AXES)
 PLANNED_RELATIONS = tuple(r["slug"] for r in RELATIONS)
+# 관계 표가 양끝으로 가리키지만 이 스크립트가 만들지 않는 축 — RA 에 이미 있다고 가정한다(dev RA 사본 기준). 박스 RA 에 없으면 그 관계를
+# 만들지 않는다(RA 는 관계 종류를 만들 때 축 slug 가 있는지 보지 않는다 — 없는 축을 가리키는 관계가 조용히 서고 선은 걸리지 않는다).
+ASSUMED_AXES: tuple[str, ...] = ("project", "part", "model", "failure_mode", "defect", "incident", "test_run")
+# 축마다 같은 뜻의 다른 타입을 찾는 낱말 — slug 의 낱말(영문)과 라벨의 낱말. SP 온톨로지 수신(RA v0.175.0)이 만든 타입은 slug 가 전혀
+# 다를 수 있어(과제 = plm_task) slug 만 견주면 놓친다. 후보를 넓게 잡고 사람이 가른다 — 틀린 후보는 `--allow-overlap` 으로 넘긴다.
+AXIS_WORDS: dict[str, tuple[str, ...]] = {
+    "expert": ("전문가", "expert"),
+    "design_snapshot": ("스냅샷", "snapshot"),
+    "design_diff": ("설계 변경", "diff"),
+    "assessment": ("심사", "assessment"),
+    "risk_finding": ("리스크", "risk"),
+    "design_trait": ("설계 성격", "trait"),
+    "project": ("과제", "프로젝트", "project", "task"),
+    "part": ("부품", "part"),
+    "model": ("모델", "model"),
+    "failure_mode": ("고장", "failure"),
+    "defect": ("결함", "불량", "defect"),
+    "incident": ("사고", "incident"),
+    "test_run": ("시험", "test"),
+}
+# SP 가 타입 이름 앞에 붙이는 머리 — RA 가 SP 타입과 제 축을 견줄 때 떼는 것과 같다(ReportArchive connectors/sp_core._norm).
+_SP_PREFIXES = ("plm", "core", "std", "sp")
 
 # drift 로 볼 정의 필드. 라벨·설명 중 설명은 산문이라 대조하지 않는다.
 TYPE_FIELDS = ("label", "multi", "kind_class")
@@ -345,9 +374,93 @@ def _diff(kind: str, name: str, planned: Mapping[str, Any], actual: Mapping[str,
 
 def survey(rest: RaAdminRest) -> dict:
     """현재 축·관계 목록을 읽는다(읽기만 한다)."""
-    types = {str(row.get("slug")): row for row in _items(rest.get("/api/entity-types"))}
+    # 보관(archived)된 축까지 읽는다 — 기본 목록은 보관된 축을 숨겨, 같은 slug 의 보관 축을 '없다' 로 읽거나 보관된 같은 뜻의 축을 놓친다.
+    types = {str(row.get("slug")): row for row in _items(rest.get("/api/entity-types?include_archived=true"))}
     relations = {str(row.get("slug")): row for row in _items(rest.get("/api/relation-types"))}
     return {"types": types, "relations": relations}
+
+
+def _squash(text: Any) -> str:
+    """견주기용 — 소문자로 내리고 글자 · 숫자가 아닌 것을 뺀다(한글은 남는다)."""
+    return re.sub(r"[\W_]+", "", str(text or "").lower(), flags=re.UNICODE)
+
+
+def _fold(slug: Any) -> str:
+    """slug 를 견줄 꼴로 — 구분자를 빼고 SP 머리(plm · core · std · sp)를 뗀다(`sp_part` · `plm-part` → `part`)."""
+    text = _squash(slug)
+    for prefix in _SP_PREFIXES:
+        if text.startswith(prefix) and len(text) > len(prefix) + 2:
+            return text[len(prefix):]
+    return text
+
+
+def _overlap_why(slug: str, label: str | None, other: Mapping[str, Any]) -> list[str]:
+    """다른 타입이 이 축과 같은 뜻일 수 있는 까닭 — slug(머리 · 구분자만 다르다) 또는 slug_word:<낱말>, label(같은 라벨) 또는
+    label_word:<낱말>. 닮지 않았으면 빈 목록이다. slug 는 낱말 단위로 본다 — `department` 가 `part` 를 글자로 품는 것은 닮은 것이 아니다."""
+    why: list[str] = []
+    words = AXIS_WORDS.get(slug, ())
+    other_slug, other_label = str(other.get("slug") or ""), _squash(other.get("label"))
+    if _fold(other_slug) == _fold(slug):
+        why.append("slug")
+    else:
+        tokens = {t for t in re.split(r"[\W_]+", other_slug.lower()) if t}
+        hit = next((w for w in words if w.isascii() and w in tokens), None)
+        if hit:
+            why.append(f"slug_word:{hit}")
+    if other_label:
+        if label and _squash(label) == other_label:
+            why.append("label")
+        else:
+            hit = next((w for w in words if _squash(w) and _squash(w) in other_label), None)
+            if hit:
+                why.append(f"label_word:{hit}")
+    return why
+
+
+def sort_axes(existing: Mapping[str, Any], *, allow_overlap: bool = False) -> dict:
+    """우리가 기대는 축 열셋을 가른다(읽은 목록만 본다 — 호출 0) — {present, create, assumed_missing, overlap, blocked}.
+
+    present 는 있는 축(라벨 · 상태 · 만들 축인지 가정한 축인지), create 는 만들 축, assumed_missing 은 가정했는데 없는 축, overlap 은
+    열셋 밖의 타입 가운데 이름이나 라벨이 닮은 것이다. blocked 는 `--apply` 를 멈추는 까닭이다 — 가정한 축이 없으면
+    'assumed_axis_missing'(어떤 플래그로도 넘어가지 않는다), 겹침 후보가 있고 `allow_overlap` 이 아니면 'axis_overlap', 아니면 None."""
+    types = existing["types"]
+    ours = (*PLANNED_AXES, *ASSUMED_AXES)
+    planned_labels = {a["slug"]: a["label"] for a in AXES}
+    present, create, missing, overlap = [], [], [], []
+    for slug in ours:
+        role = "planned" if slug in PLANNED_AXES else "assumed"
+        row = types.get(slug)
+        if row is None:
+            (create if role == "planned" else missing).append(slug)
+        else:
+            present.append({"slug": slug, "label": row.get("label"), "status": str(row.get("status") or "active"), "role": role})
+        label = (row or {}).get("label") or planned_labels.get(slug)
+        for other_slug, other in sorted(types.items()):
+            if other_slug in ours:
+                continue
+            why = _overlap_why(slug, label, other)
+            if why:
+                overlap.append({"axis": slug, "role": role, "other": other_slug, "other_label": other.get("label"),
+                                "other_status": str(other.get("status") or "active"), "why": why})
+    blocked = "assumed_axis_missing" if missing else ("axis_overlap" if overlap and not allow_overlap else None)
+    return {"present": present, "create": create, "assumed_missing": missing, "overlap": overlap, "blocked": blocked}
+
+
+def _blocked_text(axes: Mapping[str, Any]) -> str:
+    """멈춘 까닭을 사람이 읽을 글로 — 무엇을 보고 무엇을 정해야 하는지."""
+    lines = []
+    if axes["assumed_missing"]:
+        for slug in axes["assumed_missing"]:
+            relations = [r["slug"] for r in RELATIONS if slug in r["src_axis_slugs"] or slug in r["dst_axis_slugs"]]
+            lines.append(f"가정한 축 {slug} 이 이 RA 에 없다 — 관계 {', '.join(relations)} 가 그 축을 가리킨다. RA 관리자와 그 축을 먼저"
+                         " 정한다(만들거나, 같은 뜻의 기존 타입을 쓰도록 계획표를 고친다). 이 멈춤은 플래그로 넘어가지 않는다.")
+    for item in axes["overlap"]:
+        lines.append(f"축 {item['axis']} 과 같은 뜻일 수 있는 타입 {item['other']}(라벨 {item['other_label']!r}, {item['other_status']})"
+                     f" — 까닭 {', '.join(item['why'])}.")
+    if axes["blocked"] == "axis_overlap":
+        lines.append("겹침 후보를 RA 관리자와 본 뒤 그대로 만들기로 정했으면 --apply --allow-overlap 으로 다시 실행한다. 같은 뜻이면 만들지"
+                     " 말고 그 타입을 쓰도록 계획표를 고친다(그대로 만들면 축이 둘이 되고 보고서 태그 · 관계가 갈린다).")
+    return "\n".join(lines)
 
 
 def fingerprint(existing: Mapping[str, Any]) -> str:
@@ -435,9 +548,10 @@ def apply_plan(rest: RaAdminRest, todo: Mapping[str, list]) -> dict:
 
 
 def report(mode: str, todo: Mapping[str, list], skipped: Mapping[str, int], drift: Sequence[dict],
-           created: Mapping[str, int] | None, existing_unchanged: bool | None) -> dict:
-    """`{created, skipped, drift}` 중심의 결과 JSON(plan §5.3.4 (5))."""
+           created: Mapping[str, int] | None, existing_unchanged: bool | None, axes: Mapping[str, Any]) -> dict:
+    """`{created, skipped, drift, axes}` 중심의 결과 JSON(plan §5.3.4 (5)) — axes 는 축 가름(sort_axes)이다."""
     return {
+        "axes": dict(axes),
         "mode": mode,
         "created": dict(created or {"types": 0, "props": 0, "relations": 0, "rel_props": 0}),
         "candidates": {
@@ -457,6 +571,8 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         description="ReportArchive 온톨로지 부트스트랩(멱등, dry-run 기본) — plan §5.3.4")
     parser.add_argument("--base", default="", help="RA REST 오리진(예 https://ra.example.com)")
     parser.add_argument("--apply", action="store_true", help="실제로 생성한다(기본은 dry-run)")
+    parser.add_argument("--allow-overlap", action="store_true",
+                        help="같은 뜻일 수 있는 타입(axes.overlap)을 사람이 보고 정했다 — 후보가 있어도 --apply 를 멈추지 않는다")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="HTTP 타임아웃(초)")
     return parser.parse_args(list(argv) if argv is not None else None)
 
@@ -476,9 +592,10 @@ def main(argv: Sequence[str] | None = None, *, client: httpx.Client | None = Non
     rest = RaAdminRest(args.base.strip(), token, client=client, timeout=args.timeout)
     try:
         existing, todo, skipped, drift = build_plan(rest)
+        axes = sort_axes(existing, allow_overlap=args.allow_overlap)
         created = None
         existing_unchanged = None
-        if args.apply:
+        if args.apply and axes["blocked"] is None:
             created = apply_plan(rest, todo)
             existing_unchanged = fingerprint(survey(rest)) == fingerprint(existing)
             if not existing_unchanged:
@@ -491,8 +608,12 @@ def main(argv: Sequence[str] | None = None, *, client: httpx.Client | None = Non
         rest.close()
 
     print(json.dumps(report("apply" if args.apply else "dry-run", todo, skipped, drift,
-                            created, existing_unchanged),
+                            created, existing_unchanged, axes),
                      ensure_ascii=False, indent=2, sort_keys=True))
+    if axes["blocked"] is not None:
+        head = "아무것도 만들지 않았다" if args.apply else "미리보기 — 이대로는 --apply 가 멈춘다"
+        print(f"{head}({axes['blocked']}).\n{_blocked_text(axes)}", file=sys.stderr)
+        return 4
     return 2 if drift else 0
 
 

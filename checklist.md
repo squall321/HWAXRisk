@@ -331,6 +331,10 @@
 - [ ] `var/app_data/hwax_risk/secrets.env`(0600) 5키 — `HWAXRISK_PORTAL_PAT`(scopes read) · `HWAXRISK_PORTAL_PAT_RW` · `HWAXRISK_HEAX_SERVICE_PAT` ·
   `HWAXRISK_AIDH_API_KEY` · `HWAXRISK_CRED_KEY`(Fernet) → `redeploy-app.sh hwax-risk`. 현재 `cred.key` 만 있다
 - [ ] `bootstrap_ra_ontology.py --base <RA> --apply`(env `RA_ADMIN_PAT`, §10 #1 승인 선행) · `bootstrap_adh.py`(§10 #10 확인 선행) 1회 실행
+  — 2026-11-21: RA 쪽은 **미리보기를 먼저** 본다(사용자 결정 — 관리자 토큰으로 만드는 일은 아직 승인 전). 미리보기가 우리가 기대는 축
+  열셋을 있는 것 · 만들 것 · 가정했는데 없는 것 · 같은 뜻일 수 있는 다른 타입(`axes`)으로 가르고, 겹침 후보나 없는 가정 축이 있으면
+  `--apply` 가 쓰지 않고 멈춘다(종료 코드 4 — 겹침은 `--allow-overlap` 으로만, 없는 가정 축은 플래그로 안 넘어간다). 절차는
+  `docs/ra-ontology-bootstrap.md`.
 - [ ] **RK-01 cae00 확인**(사람 몫) — ① `HWAXRISK_PORTAL_PAT_RW`(aud mcp-gateway · scopes read · write)를 secrets.env 에 넣는다(재기동은
   필요 없다 — 다음 동기 주기부터 켜진다). ② **그 PAT 주인 계정이 RA 시스템 관리자인지** — RA 온톨로지 쓰기는 `require_system_admin`
   이라 아니면 모든 대상이 `forbidden: … 시스템 관리자 권한이 필요합니다` 로 멈춘다(RA 사람별 위임이 켜진 박스는 그 이메일의 RA 계정,
