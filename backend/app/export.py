@@ -122,12 +122,19 @@ _SINCE_COLS: dict[str, tuple[str, ...]] = {
 # 잰 것이다(docs/f2-locate-for-section.md 3절). 받는 박스가 검증하지 않은 'verified' 를 들이면 위치 찾기가 검증 없이 그 변환으로 자리를 낸다 —
 # 반출에 싣지 않고 들여오기도 받지 않는다(들인 행은 status 가 NULL 이라 위치 찾기가 transform_unverified 로 답하고, 받는 박스에서 다시 적어 검증한다).
 _TRANSFORM_CHECK_COLUMNS: tuple[str, ...] = ("status", "error_mm", "verify_json", "reason")
+# 보고서 판을 RA 초안으로 보낸 기록(v9 rr_reports.ra_* — app/report_ra.py)은 이 박스의 RA 와 보낸 사람의 RA 개인 공간의 것이다. 받는 박스가
+# 그 번호를 들이면 그 박스의 RA 에는 없는 초안을 '이미 보냈다' 로 읽어 다시 보내지 못한다 — 반출에 싣지 않고 들여오기도 받지 않는다.
+REPORT_RA_COLUMNS: tuple[str, ...] = ("ra_state", "ra_report_id", "ra_url", "ra_pages_sent", "ra_pages_total", "ra_template", "ra_by",
+                                      "ra_at", "ra_error")
 _EXPORT_SKIP_COLUMNS: dict[str, tuple[str, ...]] = {"rr_panels": ("result_gz",), "rr_review_calls": ("result_gz",),
                                                     "rr_projects": ("sp_task",),
-                                                    "rr_board_transforms": _TRANSFORM_CHECK_COLUMNS}
-_IMPORT_DROP_COLUMNS: dict[str, tuple[str, ...]] = {"rr_projects": ("sp_task",), "rr_board_transforms": _TRANSFORM_CHECK_COLUMNS}
+                                                    "rr_board_transforms": _TRANSFORM_CHECK_COLUMNS,
+                                                    "rr_reports": REPORT_RA_COLUMNS}
+_IMPORT_DROP_COLUMNS: dict[str, tuple[str, ...]] = {"rr_projects": ("sp_task",), "rr_board_transforms": _TRANSFORM_CHECK_COLUMNS,
+                                                    "rr_reports": REPORT_RA_COLUMNS}
 # 들여오기 답에서 뺀 줄 수를 싣는 칸 — 표마다(뺀 것이 없으면 그 칸이 없다).
-_IMPORT_DROP_COUNTERS: dict[str, str] = {"rr_projects": "sp_task_dropped", "rr_board_transforms": "transform_checks_dropped"}
+_IMPORT_DROP_COUNTERS: dict[str, str] = {"rr_projects": "sp_task_dropped", "rr_board_transforms": "transform_checks_dropped",
+                                         "rr_reports": "ra_drafts_dropped"}
 # 항목 위치(v7 rr_findings · rr_registry.location_json)는 쓰기 본문과 같은 꼴(locate.clean_location — 모르는 칸 · mm 가 아닌 단위 · 빠진
 # 좌표는 틀렸다)일 때만 들인다. 틀린 꼴은 그 칸만 버리고(새 행은 NULL, 병합은 이 박스의 값 그대로) 뺀 줄 수를 location_invalid_dropped 로
 # 말한다 — 종전에는 그대로 들여 위치 찾기가 inch 를 mm 로 읽거나 500 으로 넘어졌다(반대 검토 F2-9).

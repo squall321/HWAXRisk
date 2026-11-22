@@ -144,3 +144,33 @@ def test_question_carries_the_engines_diff_mark(engine_files, risk_store):
     synth = factories.make_diff_target(risk_store, 3)
     question = runner.panel_question(risk_store, synth.target_key, diff_ref=True)
     assert f"{mark}{synth.diff_id}" in question
+
+
+def test_the_ra_draft_title_is_caught_by_the_engines_prior_report_filter(engine_files, risk_store):
+    """종합 보고서의 RA 초안 제목(`report_ra.ra_title`)이 엔진의 D-18 거름(`deliberation._risk_hide_prior_panels`)에 걸린다 — 리스크 심사
+    좌석은 RA 보고서 검색으로 같은 과제의 앞 판정을 보지 않는다. 엔진은 제목으로 거른다 — 질문 머리에서 과제 코드를 읽었으면 제목에
+    '[리스크심사 <과제코드> ' 가 있는 것, 읽지 못했으면 제목이 `_RA_TITLE_HEAD` 로 시작하는 것. 초안 제목은 둘 다에 걸려야 한다. 엔진 소스의
+    실제 상수 · 정규식으로 본다 — 한쪽만 바꾸면 종합 보고서(같은 과제의 판정 전부)가 좌석의 보고서 검색에 말없이 걸린다."""
+    import re
+
+    from app import report_ra, runner
+    from tests import factories
+
+    _, py, _, tree, _ = engine_files
+    values = {t.id: node.value for node in tree.body if isinstance(node, ast.Assign)
+              for t in node.targets if isinstance(t, ast.Name) and t.id in ("_RA_TITLE_HEAD", "_RISK_Q_HEAD_RE")}
+    head, pattern = values.get("_RA_TITLE_HEAD"), values.get("_RISK_Q_HEAD_RE")
+    if not (isinstance(head, ast.Constant) and isinstance(head.value, str) and isinstance(pattern, ast.Call) and pattern.args
+            and isinstance(pattern.args[0], ast.Constant)):
+        pytest.fail(f"{py} 에 _RA_TITLE_HEAD(글) · _RISK_Q_HEAD_RE(re.compile) 가 없다 — 이름이 바뀌었으면 이 시험과 report_ra.ra_title 을"
+                    " 같이 고친다")
+    assert report_ra.ENGINE_TITLE_HEAD == head.value
+    synth = factories.make_diff_target(risk_store, 3)
+    risk_store.execute("UPDATE rr_projects SET code = 'S26 Ultra' WHERE id = (SELECT project_id FROM rr_targets WHERE target_key = ?)",
+                       (synth.target_key,))                       # 공백이 든 과제 코드 — 엔진의 머리 읽기가 한 번 놓쳤던 꼴
+    title = report_ra.ra_title(risk_store, synth.target_key, {"version_no": 2, "level_label": "C2", "title": "리스크 심사 보고서 v2"})
+    # 과제를 아는 길 — 엔진이 러너 질문에서 읽은 과제 코드로 만든 표지가 제목에 있다.
+    code = re.compile(pattern.args[0].value).search(runner.panel_question(risk_store, synth.target_key)).group(1)
+    assert code == "S26 Ultra" and f"[리스크심사 {code} " in title
+    # 과제를 모르는 길(머리 없는 손수 심사 · 쟁점 패널) — 엔진이 남긴 심의 보고서의 머리로 시작한다.
+    assert title.lstrip().startswith(head.value)

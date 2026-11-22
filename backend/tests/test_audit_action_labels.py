@@ -153,6 +153,9 @@ LABEL_PENDING: dict[str, str] = {
                                 "(강제면 사유가 reason 칸에)"),
     "finding.location": "'항목 위치(finding)' — PUT /api/projects/{id}/item-location · MCP risk_set_item_location 이 쓴다",
     "registry.location": "'항목 위치(등록부 묶음)' — PUT /api/projects/{id}/item-location · MCP risk_set_item_location 이 쓴다",
+    # 종합 보고서 → RA 초안(사용자 결정 2026-11-21 · 11-22 — docs/ra-report-draft.md) — 화면 세션에 청한다.
+    "report.ra_draft": ("'종합 보고서를 RA 초안으로' — 포털이 RA 에 쓴 결과를 적는 MCP risk_report_ra_record 가 쓴다(RA 에 실린 쪽이 늘었을"
+                        " 때만 — after 에 초안 번호 · 실린 쪽 수)"),
 }
 
 

@@ -35,6 +35,7 @@ from app import registry as registry_module
 from app import issues as issues_module
 from app import closure as closure_module
 from app import synth as synth_module
+from app import report_ra
 from app.adapters import base as adapters_base
 from app.adapters import ecad as ecad_adapter
 from app.adapters import registry as adapters_registry
@@ -703,7 +704,8 @@ def get_runtime(request: Request, ident: identity.Identity = Depends(identity.cu
         # 검토 손잡이 + PAT 자동 등록 손잡이(HWAXRISK_PAT_RENEW_BEFORE_S · HWAXRISK_PAT_AUTO_RETRY_S) — 같은 knobs.env 에서 읽는다.
         "knobs": {**config.review_knobs(), **config.pat_knobs(), **config.issue_knobs(),   # + 쟁점 손잡이(M3 S3-6)
                   **config.panel_knobs(),    # + 패널 손잡이(외부 사례 DB 지정 도구 — HWAXPortal docs/siren-delib RK-12)
-                  **config.ledger_knobs()},  # + 근거 묶음 상한(HWAXPortal docs/request-1117 RK-02)
+                  **config.ledger_knobs(),   # + 근거 묶음 상한(HWAXPortal docs/request-1117 RK-02)
+                  **config.ra_report_knobs()},  # + 종합 보고서 → RA 초안의 문(기본 꺼짐 — docs/ra-report-draft.md)
         "knobs_file": str(config.settings.data_dir / config.KNOBS_FILENAME),
         # 박스 자격 글(GET /api/me 의 box.reasons)이 '데이터 디렉터리' 라고만 하는 그 경로(SEC-6 — 화면 글은 경로를 싣지 않는다).
         "data_dir": str(config.settings.data_dir),
@@ -2091,6 +2093,16 @@ def purge_project(project_id: str, body: PurgeBody,
             {"layer": "drive", "reason": "retention_window",
              "detail": "Drive app-data tar 5세대는 보존 주기가 지나야 사라진다."},
         ]
+        # 종합 보고서를 RA 초안으로 보낸 것(문이 켜진 박스에서 사람이 보냈을 때만 있다 — docs/ra-report-draft.md)은 만든 사람의 RA 개인 공간에
+        # 있어 앱이 지우지 못한다. 있을 때만 남는 것으로 적는다(없으면 이 줄이 없다 — 종전 보고서 그대로).
+        ra_drafts = store.query(
+            "SELECT ra_report_id, ra_by FROM rr_reports WHERE ra_report_id IS NOT NULL AND target_key IN"
+            " (SELECT target_key FROM rr_targets WHERE project_id = ?) ORDER BY ra_report_id", (project_id,))
+        if ra_drafts:
+            remaining.append({"layer": "ra_report_drafts", "reason": "personal_space", "count": len(ra_drafts),
+                              "drafts": [{"report_id": r["ra_report_id"], "by": r["ra_by"]} for r in ra_drafts],
+                              "detail": "종합 보고서의 RA 초안은 만든 사람의 RA 개인 공간에 있어 앱이 지우지 못한다 — 만든 사람이 RA 에서"
+                                        " 지운다."})
         report = {"project_id": project_id, "purged_at": now, "by": actor, "reason": body.reason,
                   "layers": layers, "remaining": remaining}
         store.execute("UPDATE rr_projects SET purge_report_json = ? WHERE id = ?",
@@ -5278,6 +5290,9 @@ def report_source(target_key: str, *, owner_sub: str | None = None, version: int
     meta = {"target_key": target_key, "version": report["version_no"], "report_uid": report["report_uid"],
             "title": report["title"], "level_label": report["level_label"], "narrative_state": report["narrative_state"],
             "trigger": report["trigger"], "counts": report["counts"], "created_at": report["created_at"]}
+    if config.ra_report_draft_enabled():
+        # RA 초안의 문이 켜진 박스에서만 — 그 판을 RA 초안으로 보낸 기록(보낸 적 없으면 null). 꺼진 박스의 답은 종전 그대로다.
+        meta["ra"] = report_ra.view_of(get_store(), report["report_uid"])
     return meta, report
 
 
@@ -5334,6 +5349,90 @@ def post_report(target_key: str, body: ReportBody = ReportBody(),
         return {"target_key": target_key, **synth_module.create_synth_job(store, target_key, owner_sub=target["owner_sub"],
                                                                            requester_sub=email)}
     return {"target_key": target_key, **synth_module.assemble_report(store, target_key, trigger="manual")}
+
+
+# ---------------------------------------------------------------- 종합 보고서 → Report Archive 초안(사용자 결정 2026-11-21 · 11-22 — 기본 꺼짐)
+# 문만 짓고 기본은 끈다(HWAXRISK_RA_REPORT_DRAFT — docs/ra-report-draft.md). **이 앱은 RA 에 쓰지 않는다** — 쓰는 것은 포털이다(사용자 결정
+# 11-22 — 포털이 그 사람 명의로, 챗 '/보고서' 와 같은 길. 앱에 쓰기 토큰을 두지 않는다). 앱은 두 창구만 둔다 — 재료 내주기(쪽 · 제목 · 태그 ·
+# 템플릿과 「보내는 중」 잡기)와 결과 적기(원장 rr_reports.ra_*). 둘 다 켠 박스에서만 · 그 대상의 편집자 이상 · 쓰기 문이 스위치보다 먼저다.
+# 포털은 두 창구를 그 사람 신원으로 부른다 — 게이트웨이의 사람별 위임(MCP — entry.require_delegate)이 그 길이다. REST 로는 두지 않는다
+# (허브 Caddy 를 지나는 포털 PAT 는 이 앱이 사람으로 풀지 못한다 — 허브 /auth/me 가 포털 PAT 를 받지 않는다). 한 판에 초안 하나다.
+# 비공개 과제 · 폐기된 과제의 보고서는 내주지 않는다(지금 관례 — 재설계 권고값).
+def _ra_draft_gate(target_key: str, ident: identity.Identity) -> tuple[str, dict]:
+    """두 창구의 문 — 쓰기 문이 먼저다(남에게는 없는 대상과 같은 404, 보기에게는 403 — 문이 꺼져 있어도 그 대상이 있는지를 흘리지 않는다).
+    그다음이 박스 스위치다. (부른 사람 이메일, 대상 행)."""
+    email, target = _editable_target(target_key, ident)
+    if not config.ra_report_draft_enabled():
+        raise AppError("ra_report_off",
+                       "종합 보고서를 RA 초안으로 보내는 문이 이 박스에서 꺼져 있다(기본값) — 켜려면 knobs.env 에"
+                       " HWAXRISK_RA_REPORT_DRAFT=1 을 적고 앱을 다시 띄운다.", 409)
+    return email, target
+
+
+def report_ra_material(target_key: str, *, version: int | None, ident: identity.Identity) -> dict:
+    """내주기(MCP risk_report_ra_material 의 본체) — 그 대상의 지금 종합 보고서 판을 RA 초안으로 만들 재료를 내주고 「보내는 중」 을 잡는다.
+    {target_key, report_uid, version, already, ra} — already 가 참이면 이미 다 실린 판이다(재료 없음 · 아무것도 잡지 않는다). 거짓이면
+    {title, tags, template{id, version}, pages[{블록: [글…]}], pages_total} 가 함께 오고, 앞 시도가 RA 에 초안을 남겼을 수 있으면 orphan_possible 이
+    참이다. 이 호출은 RA 에 아무것도 보내지 않는다."""
+    email, target = _ra_draft_gate(target_key, ident)
+    store = get_store()
+    report = synth_module.report_source(store, target_key)
+    if report is None:
+        raise AppError("report_absent", "이 대상에는 종합 보고서 판이 아직 없다 — POST /targets/{key}/report 로 만든다.", 404)
+    check_report_version({"version": report["version_no"]}, version)
+    out = {"target_key": target_key, "report_uid": report["report_uid"], "version": report["version_no"]}
+    existing = report_ra.view_of(store, report["report_uid"])
+    if existing is not None and existing["state"] == "sent":
+        return {**out, "already": True, "ra": existing}
+    if registry_module.target_purged(store, target_key):
+        raise AppError("project_purged", f"폐기된 과제의 보고서는 RA 로 보내지 않는다 — {target_key}.", 409)
+    project = store.query_one("SELECT mcp_visibility FROM rr_projects WHERE id = ?", (target["project_id"],))
+    if project is None or project["mcp_visibility"] != "org":
+        raise AppError("ra_report_withheld",
+                       "비공개 과제의 보고서는 RA 에 올리지 않는다(지금 관례) — 과제를 조직 공개로 바꾼 뒤 다시 부른다. 보고서는 앱에서 읽는다.",
+                       409)
+    got = report_ra.material(store, report["report_uid"], actor=email, template=config.ra_report_template())
+    if not got.pop("orphan_possible", False):
+        return {**out, **got}
+    # 앞 시도가 답을 잃어 RA 에 초안을 남겼을 수 있다 — 그 사람의 RA 내 공간에 같은 제목의 초안이 둘이면 하나를 지운다.
+    return {**out, **got, "orphan_possible": True}
+
+
+class RaRecordBody(BaseModel):
+    """적기의 본문 — 포털이 RA 에 쓴 결과(사실만 — 상태 낱말은 앱이 정한다)."""
+    report_uid: str = Field(min_length=1, max_length=64)
+    report_id: int | None = None                 # RA 초안 번호
+    url: str | None = Field(default=None, max_length=300)     # RA 가 준 주소(/w/<공간>/reports/<번호>)
+    pages_sent: int | None = None                # RA 에 실린 쪽 수
+    error_reason: str | None = Field(default=None, max_length=40)    # 멈춘 까닭 낱말
+    error_text: str | None = Field(default=None, max_length=report_ra.ERROR_MAX)
+    outcome_unknown: bool = False                # 초안을 만드는 호출의 결과를 모른다(불통 · 시간 초과)
+
+
+def report_ra_record(target_key: str, body: RaRecordBody, *, ident: identity.Identity) -> dict:
+    """적기(MCP risk_report_ra_record 의 본체) — 포털이 RA 에 쓴 결과를 원장에 적는다. 재료를 받아 간 그 사람만 적는다(아니면 409
+    ra_report_not_claimed). {target_key, report_uid, version, created, ra}. 감사 행(report.ra_draft)은 RA 에 실린 쪽이 늘었을 때만 한 줄이다."""
+    email, target = _ra_draft_gate(target_key, ident)
+    store = get_store()
+    row = store.query_one("SELECT version_no FROM rr_reports WHERE report_uid = ? AND target_key = ?", (body.report_uid, target_key))
+    if row is None:
+        raise AppError("report_absent", f"이 대상에 그 보고서 판이 없다 — {body.report_uid}.", 404)
+    error = None
+    if body.error_reason or body.error_text:
+        error = {"reason": body.error_reason or "failed", "text": body.error_text or ""}
+    got = report_ra.record(store, body.report_uid, actor=email, report_id=body.report_id, url=body.url, pages_sent=body.pages_sent,
+                           error=error, unknown=bool(body.outcome_unknown))
+    ra = got["ra"] or {}
+    if got["advanced"]:
+        channel_name = AUDIT_CHANNELS.get(ident.source, "rest")
+        _audit(store, target["owner_sub"], scope="target", subject_id=target_key, project_id=target["project_id"],
+               action="report.ra_draft",
+               after={"report_uid": body.report_uid, "version": row["version_no"], "ra_report_id": ra.get("report_id"),
+                      "state": ra.get("state"), "pages_sent": ra.get("pages_sent"), "pages_total": ra.get("pages_total"),
+                      "template": ra.get("template")},
+               channel=channel_name, actor_verified=channel_name != "mcp", actor=email, via=_admin_via(ident, target["project_id"]))
+    return {"target_key": target_key, "report_uid": body.report_uid, "version": row["version_no"], "created": got["created"],
+            "ra": got["ra"]}
 
 
 # ---------------------------------------------------------------- 어휘 쪽(재설계 M3 S3-10 — MCP risk_taxonomy 의 와이어 한도)

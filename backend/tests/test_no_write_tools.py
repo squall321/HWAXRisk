@@ -77,13 +77,61 @@ def test_the_one_sender_is_the_only_module_that_names_the_ra_write_tools():
 def test_the_box_write_pat_never_writes_an_ra_report():
     """보고서는 사람 이름이다(사용자 결정 10-31 D-1 — 종합 보고서는 포털 챗 PAT 길, FU-D17). 박스 쓰기 PAT 는 지식 그래프 op 만 쓴다 —
     RA 보고서 쓰기 도구의 이름은 앱 어디에도 없고, 박스 PAT 클라이언트는 보고서 도구를 계약 밖으로 거절한다. 종전에는 그 클라이언트의 계약에
-    보고서 초안 갱신이 남아 있어 종합 보고서를 서비스 계정 이름으로 저장하는 코드가 모든 가드를 지났다."""
-    report_writes = ("create_report_draft", "update_report_draft")
+    보고서 초안 갱신이 남아 있어 종합 보고서를 서비스 계정 이름으로 저장하는 코드가 모든 가드를 지났다. 종합 보고서를 RA 초안으로 내보내는
+    문(사용자 결정 2026-11-22)도 이 앱이 RA 에 쓰지 않는다 — 쓰는 것은 포털이고 앱은 재료를 내주고 결과를 적을 뿐이다. 게시 · 태그 달기 · 양식으로
+    바로 올리기의 이름도 없다."""
+    report_writes = ("create_report_draft", "update_report_draft", "publish_report", "add_report_tags", "create_report_from_format",
+                     "preview_publish")
     named = sorted(name for name, text in _sources().items() if any(tool in text for tool in report_writes))
-    assert named == [], f"{named} 가 RA 보고서 쓰기 도구를 적는다 — 보고서는 사람 이름(포털 챗 PAT 길)이다"
+    assert named == [], f"{named} 가 RA 보고서 쓰기 도구를 적는다 — 보고서는 사람 이름(포털 길)이다"
     box_client = ra_client.ra_client_from_settings(config.settings, {WRITE_KEY: "fake-rw-pat-for-test"})
-    for tool in (*report_writes, "get_report"):
+    for tool in ("create_report_draft", "update_report_draft", "get_report"):
         assert box_client.call_tool(tool, {"report_id": 1}) == {"ok": False, "error": "tool_not_contracted", "detail": tool}
+
+
+def _functions(tree: ast.AST) -> dict[str, ast.AST]:
+    return {n.name: n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+
+
+def _names_in(node: ast.AST) -> set[str]:
+    return ({n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+            | {n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)})
+
+
+# 자격을 집거나 바깥으로 부르는 이름 — 종합 보고서 RA 초안의 두 창구(재료 내주기 · 결과 적기)는 어느 것도 쓰지 않는다.
+_CREDENTIAL_OR_CALL = {"_person_pat", "credential_pat", "decrypt_pat", "get_credential", "load_secrets", "ra_client", "RaClient",
+                       "McpHttpClient", "clients_from_settings", "ra_client_from_settings", "http_client", "httpx", "WRITE_SECRET_KEY"}
+
+
+def test_the_ra_draft_windows_hold_no_credential_and_call_nothing_out():
+    """종합 보고서를 RA 초안으로 내보내는 문의 앱 쪽(사용자 결정 2026-11-22 — RA 에 쓰는 것은 포털 · 앱에 쓰기 토큰을 두지 않는다)은 자격을
+    집지도 바깥으로 부르지도 않는다 — 본체 모듈 report_ra 와 routes 의 두 창구 · 그 문에 사람 PAT · 박스 비밀 · HTTP 클라이언트 · RA 클라이언트의
+    이름이 없다. 11-21 에 지었던 앱이 직접 보내는 길(RaReportClient · _ra_report_channel)이 돌아오면 여기서 걸린다."""
+    assert not _names_in(ast.parse((APP_DIR / "report_ra.py").read_text(encoding="utf-8"))) & (_CREDENTIAL_OR_CALL | {"identity", "config"})
+    routes_fns = _functions(ast.parse((APP_DIR / "routes.py").read_text(encoding="utf-8")))
+    for name in ("_ra_draft_gate", "report_ra_material", "report_ra_record"):
+        assert not _names_in(routes_fns[name]) & _CREDENTIAL_OR_CALL, name
+    everything = "\n".join(_sources().values())
+    assert "RaReportClient" not in everything and "_ra_report_channel" not in everything
+
+
+def test_the_switched_mcp_tools_pass_the_delegate_door():
+    """스위치 뒤의 MCP 도구(기본 꺼짐 — @mcp.tool 로 달지 않아 아래 목록 시험에 잡히지 않는다)도 원장을 쓰는 도구라 위임 문을 지난다 — 본문이
+    부르는 entry 함수가 require_delegate 를 부른다. 이름은 risk_ 머리다(엔진이 리스크 심사 좌석에게 이름으로 닫는다 — D-18)."""
+    import app.mcp_server as srv
+
+    entry_tree = ast.parse((APP_DIR / "entry.py").read_text(encoding="utf-8"))
+    gated_entry = {f.name for f in ast.walk(entry_tree)
+                   if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and _calls_require_delegate(f)}
+    server = _functions(ast.parse((APP_DIR / "mcp_server.py").read_text(encoding="utf-8")))
+    assert [name for name, _fn, _enabled in srv.SWITCHED_TOOLS] == ["risk_report_ra_material", "risk_report_ra_record"]
+    for name, fn, _enabled in srv.SWITCHED_TOOLS:
+        assert fn.__name__ == name and name.startswith("risk_")
+        used = {n.attr for n in ast.walk(server[name]) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
+                and n.value.id == "entry"}
+        assert used and used <= gated_entry, (name, used)
+        assert not any(isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.func.attr == "tool"
+                       for d in server[name].decorator_list), f"{name} 은 스위치로만 등록한다"
 
 
 def test_the_sender_holds_only_the_box_write_pat():

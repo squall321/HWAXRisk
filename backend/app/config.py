@@ -157,8 +157,9 @@ DEFAULT_REVIEW_CALL_TIMEOUT_S = 18000
 
 @dataclass(frozen=True)
 class Knob:
-    """검토 손잡이 하나 — 환경변수 이름 · Settings 속성 · 코드 기본값 · 형(int|bool|choice|tools) · 정수의 하한(그 밑은 기동을 막는다) ·
-    선택지(choice 의 낱말 — 그 밖의 값은 기동을 막는다). tools 는 쉼표로 가른 도구 이름의 차례(off 면 빈 차례)다."""
+    """검토 손잡이 하나 — 환경변수 이름 · Settings 속성 · 코드 기본값 · 형(int|bool|choice|tools|name) · 정수의 하한(그 밑은 기동을 막는다) ·
+    선택지(choice 의 낱말 — 그 밖의 값은 기동을 막는다). tools 는 쉼표로 가른 도구 이름의 차례(off 면 빈 차례)다. name 은 식별자 하나
+    (영문 · 숫자 · _ . : - 64자까지 — RA 템플릿 id)이고 대소문자를 그대로 둔다."""
 
     env: str
     attr: str
@@ -226,12 +227,26 @@ LEDGER_KNOBS: tuple[Knob, ...] = (
     Knob("HWAXRISK_BUNDLE_MAX_ITEMS", "risk_bundle_max_items", DEFAULT_BUNDLE_MAX_ITEMS, minimum=2),
     Knob("HWAXRISK_BUNDLE_MAX_CHARS", "risk_bundle_max_chars", DEFAULT_BUNDLE_MAX_CHARS, minimum=1),
 )
+# 종합 보고서를 Report Archive 초안으로 내보내는 문(사용자 결정 2026-11-21 — 문만 짓고 기본은 끈다 · 11-22 — RA 에 쓰는 것은 포털,
+# docs/ra-report-draft.md). 켜도 저절로 보내지 않는다 — 사람이 포털 화면에서 누른 호출일 때만 포털이 이 앱의 두 창구(MCP risk_report_ra_material ·
+# risk_report_ra_record)를 그 사람 신원으로 부르고 그 사람의 RA 연결로 쓴다. 이 앱은 RA 에 쓰지 않는다(쓰기 토큰이 없다). 꺼져 있으면 두 도구는
+# 목록에 없다(기동 때 한 번 읽는다). 템플릿 id · 판은 이 손잡이가 정본이다 — 앱이 재료에 실어 주는 값을 포털이 그대로 쓴다. 박스가 RA 에 등록한
+# 형식(sys.<system>.<kind> — 에이전트 서버 · 게이트웨이는 박스 파일 HWAXPortal infra/ra-formats.local.json 으로 고른다)으로 바꿨으면 같은 값을
+# 여기에도 적는다(이 앱은 SIF 안이라 그 파일을 못 읽는다).
+DEFAULT_RA_REPORT_TEMPLATE = "deliberation"
+RA_REPORT_KNOBS: tuple[Knob, ...] = (
+    Knob("HWAXRISK_RA_REPORT_DRAFT", "risk_ra_report_draft", False, "bool"),
+    Knob("HWAXRISK_RA_REPORT_TEMPLATE", "risk_ra_report_template", DEFAULT_RA_REPORT_TEMPLATE, "name"),
+    Knob("HWAXRISK_RA_REPORT_TEMPLATE_VERSION", "risk_ra_report_template_version", 1, minimum=1),
+)
 # knobs.env 가 읽는 손잡이 전부 — 출처(env · knobs.env · default)와 검증이 같다.
-BOX_KNOBS: tuple[Knob, ...] = REVIEW_KNOBS + PAT_KNOBS + ISSUE_KNOBS + PANEL_KNOBS + LEDGER_KNOBS
+BOX_KNOBS: tuple[Knob, ...] = REVIEW_KNOBS + PAT_KNOBS + ISSUE_KNOBS + PANEL_KNOBS + LEDGER_KNOBS + RA_REPORT_KNOBS
 # tools 손잡이 — 도구 이름의 꼴(게이트웨이 노출 이름)과 수 상한(포털 DelibOpts.tools 의 max_length 와 같은 6), 끄는 낱말.
 _KNOB_TOOL_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 KNOB_TOOLS_MAX = 6
 _KNOB_TOOLS_OFF = ("off", "none", "0")
+# name 손잡이의 꼴 — RA 템플릿 id(64자까지, 'deliberation' · 'sys.hwax.deliberation').
+_KNOB_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
 # 손잡이 불리언의 낱말 — 그 밖의 값은 기동을 막는다(다른 스위치의 _bool 처럼 기본값으로 돌지 않는다).
 _KNOB_TRUE = ("1", "true", "yes", "on")
 _KNOB_FALSE = ("0", "false", "no", "off")
@@ -339,6 +354,10 @@ class Settings:
     risk_case_tools: tuple[str, ...] = DEFAULT_CASE_TOOLS
     risk_bundle_max_items: int = DEFAULT_BUNDLE_MAX_ITEMS
     risk_bundle_max_chars: int = DEFAULT_BUNDLE_MAX_CHARS
+    # 종합 보고서 → RA 초안의 문(RA_REPORT_KNOBS) — 기본 꺼짐.
+    risk_ra_report_draft: bool = False
+    risk_ra_report_template: str = DEFAULT_RA_REPORT_TEMPLATE
+    risk_ra_report_template_version: int = 1
     knob_sources: tuple[tuple[str, str], ...] = ()
 
 
@@ -542,6 +561,11 @@ def load_review_knobs(data_dir: Path, env: Mapping[str, str] | None = None) -> t
                     raise RuntimeError(f"{knob.env}={raw!r} 은 쉼표로 가른 도구 이름({KNOB_TOOLS_MAX}개까지 — 영문 · 숫자 · _ . : -)이"
                                        f" 아닙니다({where}) — 끄려면 off, 지우면 기본값 {','.join(knob.default)} 로 돈다.")
                 values[knob.attr] = names
+        elif knob.kind == "name":
+            if not _KNOB_NAME_RE.fullmatch(raw):
+                raise RuntimeError(f"{knob.env}={raw!r} 은 식별자(영문 · 숫자 · _ . : - 64자까지)가 아닙니다({where}) — 고치거나 지우면"
+                                   f" 기본값 {knob.default} 로 돈다.")
+            values[knob.attr] = raw
         else:
             try:
                 value = int(raw)
@@ -620,6 +644,27 @@ def ledger_knobs(cfg: object | None = None) -> dict[str, dict]:
     sources = dict(getattr(cfg, "knob_sources", ()) or ())
     return {knob.env: {"value": getattr(cfg, knob.attr, knob.default), "source": sources.get(knob.env, "default")}
             for knob in LEDGER_KNOBS}
+
+
+def ra_report_knobs(cfg: object | None = None) -> dict[str, dict]:
+    """GET /api/meta/runtime 의 `knobs` 에 더하는 RA 초안 문의 손잡이 — {환경변수 이름: {value, source}}."""
+    cfg = settings if cfg is None else cfg
+    sources = dict(getattr(cfg, "knob_sources", ()) or ())
+    return {knob.env: {"value": getattr(cfg, knob.attr, knob.default), "source": sources.get(knob.env, "default")}
+            for knob in RA_REPORT_KNOBS}
+
+
+def ra_report_draft_enabled(cfg: object | None = None) -> bool:
+    """종합 보고서를 RA 초안으로 보내는 문의 스위치 — HWAXRISK_RA_REPORT_DRAFT(기본 꺼짐)."""
+    cfg = settings if cfg is None else cfg
+    return bool(getattr(cfg, "risk_ra_report_draft", False))
+
+
+def ra_report_template(cfg: object | None = None) -> tuple[str, int]:
+    """RA 초안에 쓰는 템플릿 (id, 판) — 기본 ('deliberation', 1)."""
+    cfg = settings if cfg is None else cfg
+    return (str(getattr(cfg, "risk_ra_report_template", DEFAULT_RA_REPORT_TEMPLATE) or DEFAULT_RA_REPORT_TEMPLATE),
+            max(1, int(getattr(cfg, "risk_ra_report_template_version", 1) or 1)))
 
 
 def bundle_limits(cfg: object | None = None) -> dict[str, int]:

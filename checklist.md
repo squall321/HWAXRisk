@@ -88,9 +88,11 @@
   는 화면이 `part=ir` 로 이미 그려 중복 선언이고, `completePanel` 은 엔진·러너 콜백이라 UI 가 부르면 안 되며,
   `exportJsonl` 은 운영자 이관 경로로 정본 §8.2.4 에 화면이 없다 — **셋 다 빠진 기능이 아니다**(다음 세션이
   다시 조사하지 않도록 적어 둔다).
-- [ ] **`taxonomy.voc_map` 시드 12행** (2026-09-04, E10 범위 밖) — §7.6 라벨 경로 4 의 입력이다. 정본이 예시 4개만
+- [x] **`taxonomy.voc_map` 시드 12행** (2026-09-04, E10 범위 밖) — §7.6 라벨 경로 4 의 입력이다. 정본이 예시 4개만
   주고 그중 3개(`mechanical.fracture`·`interface.gap`·`interface.delamination`)가 택소노미 38코드 밖이라
   코드 신설(마이너 승급 → 지표 계열 분리) vs 기존 코드 사상 결정이 선행한다.
+  — 2026-11-21(가지 `wt1121/risk` 96671a1): 사용자 결정 10-31 A5 ② (가)대로 있는 코드에 사상했다. 열두 행은 SignalForge VOC 분류 코드
+  열둘이고 판(1.2)은 그대로다. 읽는 쪽(라벨 경로 4)은 아직 없다. 사상 내용은 도메인 담당의 검토 몫이다(context-notes L21R-2).
 - [ ] **`evidence_profile.field`** (2026-09-04 발견) — §0.2.1 (5)가 `voc:` 인용 수를 이 키로 세라 하는데
   §0.1 용어표·`risk_spec.v1.json` 어디에도 자리가 없다(5키뿐). 의장이 신고하는 6번째 키인지 코드 계산값인지,
   `_profile_mismatch` 대조에 넣을지(넣으면 기존 의장 헤더가 전부 header_mismatch) 정본 결정 필요.
@@ -331,6 +333,10 @@
 - [ ] `var/app_data/hwax_risk/secrets.env`(0600) 5키 — `HWAXRISK_PORTAL_PAT`(scopes read) · `HWAXRISK_PORTAL_PAT_RW` · `HWAXRISK_HEAX_SERVICE_PAT` ·
   `HWAXRISK_AIDH_API_KEY` · `HWAXRISK_CRED_KEY`(Fernet) → `redeploy-app.sh hwax-risk`. 현재 `cred.key` 만 있다
 - [ ] `bootstrap_ra_ontology.py --base <RA> --apply`(env `RA_ADMIN_PAT`, §10 #1 승인 선행) · `bootstrap_adh.py`(§10 #10 확인 선행) 1회 실행
+  — 2026-11-21: RA 쪽은 **미리보기를 먼저** 본다(사용자 결정 — 관리자 토큰으로 만드는 일은 아직 승인 전). 미리보기가 우리가 기대는 축
+  열셋을 있는 것 · 만들 것 · 가정했는데 없는 것 · 같은 뜻일 수 있는 다른 타입(`axes`)으로 가르고, 겹침 후보나 없는 가정 축이 있으면
+  `--apply` 가 쓰지 않고 멈춘다(종료 코드 4 — 겹침은 `--allow-overlap` 으로만, 없는 가정 축은 플래그로 안 넘어간다). 절차는
+  `docs/ra-ontology-bootstrap.md`.
 - [ ] **RK-01 cae00 확인**(사람 몫) — ① `HWAXRISK_PORTAL_PAT_RW`(aud mcp-gateway · scopes read · write)를 secrets.env 에 넣는다(재기동은
   필요 없다 — 다음 동기 주기부터 켜진다). ② **그 PAT 주인 계정이 RA 시스템 관리자인지** — RA 온톨로지 쓰기는 `require_system_admin`
   이라 아니면 모든 대상이 `forbidden: … 시스템 관리자 권한이 필요합니다` 로 멈춘다(RA 사람별 위임이 켜진 박스는 그 이메일의 RA 계정,
@@ -355,6 +361,8 @@
 - [x] 성능 실측 diff — 500·2000 diff <5 s + 피크 기록(§10 27) — 2026-10-31 B26 · BL-3: 노드 505 · 엣지 2,084 합성 쌍
   `compute_diff` 0.20 s · tracemalloc 피크 20 MB · 새 프로세스 RSS 피크 97 MB → 매니페스트 `memory_gb 2` 그대로(`tests/test_diff_scale.py`)
 - [ ] 성능 실측 캡처 — 500파트 캡처 ≤10 s(가짜 소스로 dev 가 먼저 할 수 있다 — 포털 design-risk-review 118)
+  — 2026-11-21 dev 몫 끝(가지 `wt1121/risk` 01c76ed): 리프 500 · 계면 2,000 합성 소스의 동결 한 번 0.2 ~ 0.3 s(계면 6,000 이면 0.54 s),
+  누락 0(`tests/test_capture_scale.py` — 앱 쪽 몫만 잰다). 남은 것 — 실제 StepForge 가 답하는 시간까지 든 실측(cae00).
 - [ ] **cae00 카드 분포 측정 한 번(사람)** — `backend/scripts/card_window_census.py`(B32 · context-notes W-D 절)를 cae00 명단 전원으로.
   절차는 context-notes 「W-D — 리스크 20만 창 카드 분포」의 'cae00 에서 한 번' 이다
 
@@ -589,7 +597,8 @@ B25 가 남긴 작은 것 하나(2026-10-31, context-notes BL-2) — 캡처가 �
 - [x] rr_states 의 요구 신호(동결 · 요구 편집의 상태 재계산) — 포털 106 줄의 다른 칸(BE-10) — 가지 `wt1031/risk-flow` ac16932(RF-3)
 - [ ] 코드가 세운 병합(어휘 재계산 · 자동 승계)의 등록부 접기 · 사람 확정 계면 별칭의 길 · 원자가 지워져 빈 등록부 행(BE-10)
 - [ ] nightly 스탬프의 대상 전체 페르소나 판 · E7 AIDataHub 경로의 판(BE-10)
-- [ ] E7 앱 DB 경로의 상태 필터(dismissed · rejected_in_panel · superseded · recall_eligible=0 제외) — 포털 152 줄의 다른 칸(BE-10)
+- [x] E7 앱 DB 경로의 상태 필터(dismissed · rejected_in_panel · superseded · recall_eligible=0 제외) — 포털 152 줄의 다른 칸(BE-10)
+  — 2026-11-21 가지 `wt1121/risk` 291217e(context-notes L21R-1)
 - [ ] 화면 — SnapshotPage 여유 표 · 별칭 철회 버튼 · rekey 요약(화면 세션 몫)
 
 ### 검토 후속(10-31, 같은 가지) — 확인된 일곱 건(BE-11 ~ BE-18)
@@ -1108,3 +1117,33 @@ B25 가 남긴 작은 것 하나(2026-10-31, context-notes BL-2) — 캡처가 �
       holes_too_many) · 후보의 fits_part · 제안은 편집자 이상(설계 7절)
 - [ ] (StepForge F1 세션) 평면은 늘 세로(axis x · y) · body null 이 는다 — part 가 null 이면 point · planes 를 넘긴다(설계 7절)
 - [ ] (포털 세션) docs/risk-review-redesign/M3.md 274행 'rr_reports.ra_*(M4 의 v6 ADD COLUMN)' — v8 로
+
+## 2026-11-21 — 포털 「남은 일 전부 진행」 의 리스크 앱 몫(가지 `wt1121/risk`)
+
+> 포털 `docs/leftovers-1121/`(L21-5 · L21-6 · L21-8 (가) 15 · L21-17 ④)의 리스크 앱 몫이다. 결정과 까닭은 context-notes 'L21R-1 ~ L21R-7'.
+
+- [x] 비교 제외 사유에 `source_drift` · `capture_partial` — 이미 있었다(11-01 `7ddf822` OI-1 — `diff.EXCLUDED_REASONS` 13종 · rr_diff.v1 enum ·
+      `semantic.blocked_by` 의 capture_partial, `tests/test_diff_contract.py`). 포털 design-risk-review 125 줄이 낡았다
+- [x] `taxonomy.voc_map` 씨앗 열두 행(96671a1) · E7 앱 DB 경로의 상태 필터(291217e) · 500파트 캡처 시험(01c76ed)
+- [x] RA 온톨로지 첫 등록 — 미리보기가 축을 가르고 겹치면 `--apply` 가 멈춘다(3ed8392, `docs/ra-ontology-bootstrap.md`)
+- [x] 스키마 v9 — `rr_reports.ra_*` 아홉 칸 · 반출 제외(ec25fce)
+- [x] 종합 보고서 → RA 초안의 문 — 기본 꺼짐(0810334, `docs/ra-report-draft.md`)
+- [x] RA 초안의 자격 길을 바꿔 다시 지음(11-22 · 4117326) — 앱은 RA 에 쓰지 않는다. 켠 박스에서만 뜨는 MCP 두 창구(재료 내주기
+      `risk_report_ra_material` · 결과 적기 `risk_report_ra_record`)와 원장만 두고, 쓰는 것은 포털이다(포털 가지 `wt1121/riskra` —
+      `POST /agent/risk-report/ra-draft`). 앱이 직접 보내던 길(REST `…/report/ra-draft` · `risk_report_to_ra` · `RaReportClient`)은 걷었다
+- [x] (사용자 결정) RA 초안의 자격 — 등록된 사람 PAT 는 기본이 읽기 전용이라 스위치만 켜서는 `ra_pat_read_only` 다. 쓰기 범위 자격이 닿을 길
+      셋 가운데 고른다 — **결정 11-22: (다) 포털이 그 사람 명의로 쓴다**(포털 `docs/leftovers-1121` L21-17 ④ · context-notes L21R-7)
+- [x] (사용자 결정) 비공개 과제의 보고서도 사람이 부르면 그 사람의 RA 개인 공간에 초안으로 올릴지 — 지금은 올리지 않는다(재설계 권고값)
+      — 결정 11-22: 지금 지은 그대로 둔다(올리지 않는다 · 한 판에 초안 하나도 그대로)
+- [ ] (사용자 결정) `voc_map` 사상 내용 — 도메인 담당 검토. 「기존 38코드」 를 글자대로 읽으면 1.2 가 더한 코드(카메라 · 연결성 행의 optical ·
+      rf)를 빼야 한다(context-notes L21R-2)
+- [ ] (cae00 · 사람) RA 온톨로지 미리보기를 돌려 `axes` 를 본다(관리자 토큰으로 만드는 일은 승인 전) — `docs/ra-ontology-bootstrap.md`
+- [ ] (cae00 · 사람) RA 초안 문 켜기 — 템플릿 확인 · 게이트웨이 위임 확인 · `tools/list` 확인(`docs/ra-report-draft.md` 8절). 이 앱 먼저 ·
+      포털 다음으로 받는다
+- [ ] (화면 세션) RA 초안 단추 · 상태 줄 · 이력 이름표 `report.ra_draft` — `docs/ra-report-draft-frontend-request.md`
+- [ ] (엔진 세션) 좌석의 RA 온톨로지 읽기가 주는 보고서 목록(`get_object` 의 `reports` · `type='report'`)에 같은 과제의 보고서 제목이 실리는지
+      확인 — 종합 보고서 초안과 패널 심의 초안이 같은 처지다(`docs/ra-report-draft.md` 6절). 이 리포에서 고치지 않았다
+- [ ] (결정 대기 · 게이트웨이 세션) 재료가 게이트웨이를 지나며 메일 · 계정 꼴이 가려진 채 RA 초안에 실린다(`[가림:메일]`) — 그대로 둘지, 두
+      창구를 가림 면제에 넣을지(`docs/ra-report-draft.md` 5절). 두 창구를 개인 토큰의 시야에서 숨길지도 같은 자리의 물음이다(7절)
+- [ ] (포털 세션) 게이트웨이 · HE팀 운영자 정의에 두 창구(쓰기 — 켠 박스에서만 뜬다)를 어떻게 둘지 · 포털 문서의
+      `rr_reports.ra_*` 판 번호(v9)

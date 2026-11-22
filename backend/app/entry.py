@@ -249,6 +249,23 @@ def set_project_subject(ident: identity.Identity, *, project_id: str, sp_task: s
     return {**out, "web": web_paths(project_id=project_id)}
 
 
+def report_ra_material(ident: identity.Identity, *, target_key: str, version: int | None = None) -> dict:
+    """종합 보고서 판을 RA 초안으로 만들 재료를 내주고 「보내는 중」 을 잡는다(사용자 결정 2026-11-22 — RA 에 쓰는 것은 포털이다, 기본 꺼짐).
+    이 앱은 RA 에 아무것도 보내지 않는다."""
+    require_delegate(ident)
+    return routes.report_ra_material(target_key, version=version, ident=ident)
+
+
+def report_ra_record(ident: identity.Identity, *, target_key: str, report_uid: str, report_id: int | None = None,
+                     url: str | None = None, pages_sent: int | None = None, error_reason: str | None = None,
+                     error_text: str | None = None, outcome_unknown: bool = False) -> dict:
+    """포털이 RA 에 쓴 결과를 원장에 적는다 — 재료를 받아 간 그 사람만."""
+    require_delegate(ident)
+    body = _body(routes.RaRecordBody, report_uid=report_uid, report_id=report_id, url=url, pages_sent=pages_sent,
+                 error_reason=error_reason, error_text=error_text, outcome_unknown=outcome_unknown)
+    return routes.report_ra_record(target_key, body, ident=ident)
+
+
 def _visible(email: str, project_id: str) -> None:
     """위임으로 확인된 그 사람이 MCP 로 그 과제를 보는가 — 아니면 `not_visible`(읽기 문 mcp_scope_owner — 소유 · 구성원 · 조직 공개)."""
     routes.mcp_scope_owner("project", project_id, {"kind": "user", "email": email})

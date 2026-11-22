@@ -359,7 +359,7 @@ def test_v4_tables_ride_the_export_except_the_local_card_packs(seeded, empty_sto
     assert export._EXPORT_SKIP_COLUMNS["rr_review_calls"] == ("result_gz",)
 
     body = "".join(export.iter_lines(seeded, ALICE, 0))
-    assert json.loads(body.splitlines()[0])["schema_version"] == LATEST_SCHEMA == 8      # v8 — 판정표 원장
+    assert json.loads(body.splitlines()[0])["schema_version"] == LATEST_SCHEMA == 9      # v9 — 보고서 판의 RA 초안 기록
     assert not any(json.loads(ln)["table"] == "rr_card_packs" for ln in body.splitlines()[1:])
     export.import_jsonl(empty_store, ALICE, body)
     here, there = export.row_digest(empty_store, ALICE), export.row_digest(seeded, ALICE)
@@ -379,7 +379,8 @@ def test_v5_tables_ride_the_export_at_the_end_with_real_since_columns(seeded, em
         cols, _ = export._table_meta(seeded, table)
         assert export._SINCE_COLS.get(table) and set(export._SINCE_COLS[table]) <= set(cols), table
         assert "owner_sub" in cols and "target_key" in cols, table
-        assert table not in export._EXPORT_SKIP_COLUMNS, table
+        # 보고서 판만 이 박스의 칸(v9 — RA 초안 기록)을 뺀다. 그 밖의 v5 표는 전부 싣는다.
+        assert export._EXPORT_SKIP_COLUMNS.get(table, ()) == (export.REPORT_RA_COLUMNS if table == "rr_reports" else ()), table
     assert {t: (export._SINCE_COLS.get(t) or ("",))[0] for t in V5_EXPORTED} == {
         "rr_issues": "updated_at", "rr_summaries": "updated_at", "rr_reports": "created_at",
         "rr_close_acks": "revoked_at", "rr_unit_live": "updated_at"}

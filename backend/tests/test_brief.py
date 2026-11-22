@@ -704,6 +704,72 @@ def test_e7_says_no_prior_when_seats_are_empty(risk_store):
     assert e7["args"] == ""
 
 
+def _e7_seat_lines(store, target_key: str) -> tuple[list[str], list[str]]:
+    out = brief.build_brief(store, target_key)
+    return out["evidence"][out["keys"].index("E7")]["result"].split("\n")[1:], out["refs"]
+
+
+def _add_finding(store, finding_id: str, status: str, *, eligible: int = 1) -> None:
+    store.execute(
+        "INSERT INTO rr_findings(finding_id, claim_uid, target_key, panel_id, project_id, owner_sub, direction, subject_key,"
+        " cluster_key, finding_json, status, recall_eligible, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (finding_id, finding_id, "diff:d0", "pan0", "p_prev", OWNER, "risk", SUBJECT, "clu1", _j({}), status, eligible, 860))
+
+
+# ---------------------------------------------------------------- E7 상태 필터(§5.6.3 — 리스크 앱 BE-10)
+@pytest.mark.parametrize("status, eligible", [("dismissed", 1), ("rejected_in_panel", 1), ("superseded", 1), ("open", 0)])
+def test_e7_does_not_bring_back_a_closed_or_quarantined_finding_from_the_app_ledger(risk_store, status, eligible):
+    """좌석 기억의 앱 DB 경로 — `narr:` 로 실을 finding 은 open · verified · mitigated 이고 recall_eligible=1 이어야 한다(계획 P5 (12) —
+    기각 · 패널 기각 · 대체된 자기 발언과 위생 격리된 원자는 좌석 기억으로 돌아오지 않는다. 그 사실이 필요한 자리는 E5− 하나다). 종전에는
+    AIDataHub 경로만 제외 태그를 걸고 앱 DB 경로는 상태도 recall_eligible 도 보지 않았다."""
+    target_key = seed_diff_target(risk_store)
+    risk_store.execute("UPDATE rr_findings SET status = ?, recall_eligible = ? WHERE finding_id = 'pan0#F1'", (status, eligible))
+    seat_lines, refs = _e7_seat_lines(risk_store, target_key)
+    assert seat_lines[0] == "[mech-housing-structure: 이전 발언 없음]"
+    assert not [ref for ref in refs if ref.startswith("narr:op0")]
+
+
+@pytest.mark.parametrize("status", brief.E7_LIVE_STATUSES)
+def test_e7_keeps_a_live_finding_of_the_seat(risk_store, status):
+    """살아 있는 상태 셋(open · verified · mitigated)은 그대로 실린다 — 필터가 전부를 지우지 않는다."""
+    assert brief.E7_LIVE_STATUSES == ("open", "verified", "mitigated")
+    target_key = seed_diff_target(risk_store)
+    risk_store.execute("UPDATE rr_findings SET status = ? WHERE finding_id = 'pan0#F1'", (status,))
+    seat_lines, _refs = _e7_seat_lines(risk_store, target_key)
+    assert seat_lines[0].startswith("narr:op0#pan0#F1 | mech-housing-structure | DV1/diff:d0 | ")
+
+
+def test_e7_cites_the_first_live_finding_of_an_opinion_and_skips_one_whose_row_is_gone(risk_store):
+    """의견이 finding 을 여럿 올렸으면 `narr:` 는 살아 있는 첫 finding 을 짚는다(기각된 첫 finding 을 짚지 않는다). 원자 행이 없는 id 는
+    상태를 모르므로 싣지 않는다 — 그것만 올린 의견은 좌석 기억이 아니다."""
+    target_key = seed_diff_target(risk_store)
+    _add_finding(risk_store, "pan0#F2", "open")
+    risk_store.execute("UPDATE rr_findings SET status = 'dismissed' WHERE finding_id = 'pan0#F1'")
+    risk_store.execute("UPDATE rr_seat_opinions SET raised_finding_ids_json = ? WHERE opinion_id = 'op0'",
+                       (_j(["pan0#F1", "pan0#GONE", "pan0#F2"]),))
+    seat_lines, refs = _e7_seat_lines(risk_store, target_key)
+    assert seat_lines[0].startswith("narr:op0#pan0#F2 | mech-housing-structure | ")
+    assert "narr:op0#pan0#F2" in refs and "narr:op0#pan0#F1" not in refs
+
+    risk_store.execute("UPDATE rr_seat_opinions SET raised_finding_ids_json = ? WHERE opinion_id = 'op0'", (_j(["pan0#GONE"]),))
+    seat_lines, _refs = _e7_seat_lines(risk_store, target_key)
+    assert seat_lines[0] == "[mech-housing-structure: 이전 발언 없음]"
+
+
+def test_e7_a_newer_opinion_with_only_a_dismissed_finding_does_not_crowd_out_the_live_one(risk_store):
+    """더 새 의견이 기각된 finding 만 올렸으면 그 의견이 살아 있는 옛 기억을 밀어내지 않는다 — 걸러진 의견은 후보가 아니다."""
+    target_key = seed_diff_target(risk_store)
+    _add_finding(risk_store, "pan0#F9", "dismissed")
+    risk_store.execute(
+        "INSERT INTO rr_seat_opinions(opinion_id, target_key, panel_id, owner_sub, agent_key, domain, origin, cycle,"
+        " opinion_json, final_stance, raised_finding_ids_json, excerpt_for_rag, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        ("op1", "diff:d0", "pan0", OWNER, "mech-housing-structure", "mech", "primary", 2, _j({}), "oppose",
+         _j(["pan0#F9"]), "기각된 뒤의 주장", 990))
+    seat_lines, _refs = _e7_seat_lines(risk_store, target_key)
+    assert seat_lines[0].startswith("narr:op0#pan0#F1 | mech-housing-structure | ")
+    assert "기각된 뒤의 주장" not in seat_lines[0]
+
+
 # ---------------------------------------------------------------- 인용 추적(§5.6.4)
 def test_collect_refs_tracks_five_schemes_in_order(risk_store):
     target_key = seed_diff_target(risk_store)

@@ -379,7 +379,8 @@ REVIEW_READERS: dict[tuple[str, str], str] = {
     ("routes.py", "_human_finding_row"): "id 로 짚은 finding — 사람 finding 이 아니면 llm_finding_immutable 로 거절한다",
     ("routes.py", "put_curation"): "큐 항목이 가리키는 finding(검토 마감이 올린 미분류 메커니즘 항목 포함)",
     ("learning.py", "plan_remap"): "택소노미 재매핑은 finding 전부의 별칭을 더한다(cluster_key 는 바이트 불변)",
-    ("brief.py", "_finding_subjects"): "E7 이 다른 대상의 의견 행(검토 의견 포함 — 설계서대로 둔다)이 올린 finding 의 주체를 본다",
+    ("brief.py", "_live_findings"): ("E7 이 다른 대상의 의견 행(검토 의견 포함 — 설계서대로 둔다)이 올린 finding 을 id 로 짚어 주체와 "
+                                    "상태(살아 있는 것 · recall_eligible — plan §5.6.3 상태 필터)를 본다"),
     ("registry.py", "_load_findings"): "거름 글이 상수 FINDING_SCOPE_SQL 에서 온다(M3 S3-4 — 카드 대조 finding 은 cells 대상만)",
     ("registry.py", "_contested_marking_done"): "거름 글이 상수 FINDING_SCOPE_SQL 에서 온다(M3 S3-4 — 위와 같은 범위)",
     ("routes.py", "_cluster_finding_ids"): "거름 글이 상수 FINDING_SCOPE_SQL 에서 온다(M3 S3-4 — 등록부와 같은 범위)",
@@ -451,7 +452,7 @@ def test_the_reader_guard_sees_an_unfiltered_query():
 # rr_seat_opinions 를 읽는데 카드 대조 검토의 의견 행(panel_id = review_id)을 거르지 않는 자리와 그 까닭(R3B-9). 패널 경로의 판단
 # (좌석 승계·등록부·지표)에 검토 의견이 섞이지 않게 한다 — 까닭 없이 이 목록을 넓히지 않는다.
 OPINION_READERS: dict[tuple[str, str], str] = {
-    ("brief.py", "_seat_memory_line"): "E7 좌석 기억 — 다른 대상의 의견 행(검토 의견 포함)을 읽는다(계획이 남겨 둔 예외, _finding_subjects 와 같다)",
+    ("brief.py", "_seat_memory_line"): "E7 좌석 기억 — 다른 대상의 의견 행(검토 의견 포함)을 읽는다(계획이 남겨 둔 예외, _live_findings 와 같다)",
     ("expert_report.py", "_write_opinion"): "검토 마감 자신의 의견 행(opinion_id 로 외부 반영 열을 이어받는다)",
     ("learning.py", "collect_atoms"): "opinion_id → agent_key 지도 — 찾는 쪽이 이미 거른 finding(#20)의 opinion_id 라 검토 의견은 찾아지지 않는다",
     ("metrics.py", "_load_atoms"): "opinion_id → agent_key 지도 — 찾는 쪽이 이미 거른 finding(#20)의 opinion_id 라 검토 의견은 찾아지지 않는다",
