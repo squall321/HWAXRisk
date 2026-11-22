@@ -328,7 +328,20 @@ def test_only_the_person_who_took_the_material_records(store):
     assert (other.code, other.http_status, other.detail["by"]) == ("ra_report_not_claimed", 409, EDITOR)
     assert _refused(_record, uid, VIEWER, report_id=58, pages_sent=1).code == "role_insufficient"
     assert _refused(_record, uid, "stranger@example.com", report_id=58, pages_sent=1).http_status == 404
-    assert _refused(_record, "rp-of-another-target", EDITOR, report_id=58, pages_sent=1).code == "report_absent"
+    # 다른 대상의 판 — 그 판을 잡은 사람이어도 이 대상의 문으로는 적지 못한다(문은 대상마다 선다 — 그 대상의 편집자 판정을 지나야 한다).
+    other_key = "snap:" + "b" * 32
+    store.execute("INSERT INTO rr_targets(target_key, owner_sub, kind, ref_id, project_id, ir_hash, external_sync_json, flow, created_at,"
+                  " updated_at) SELECT ?, 'other@example.com', kind, ?, project_id, ir_hash, external_sync_json, flow, 1, 1 FROM rr_targets"
+                  " WHERE target_key = ?", (other_key, "b" * 32, TARGET))
+    store.execute("INSERT INTO rr_reports(report_uid, target_key, owner_sub, version_no, trigger, flow, level, level_label,"
+                  " narrative_state, title, counts_json, closure_hash, cells_hash, registry_hash, summary_ids_json, pages_gz, pages_n,"
+                  " content_hash, created_at, ra_state, ra_by, ra_at, ra_pages_total) SELECT 'rp-other', ?, 'other@example.com',"
+                  " version_no, trigger, flow, level, level_label, narrative_state, title, counts_json, closure_hash, cells_hash,"
+                  " registry_hash, summary_ids_json, pages_gz, pages_n, 'hash-other', created_at, 'sending', ?, ra_at, 3 FROM rr_reports"
+                  " WHERE report_uid = ?", (other_key, EDITOR, uid))
+    assert _refused(_record, "rp-other", EDITOR, report_id=58, pages_sent=1).code == "report_absent"
+    assert _refused(_record, "rp-no-such-version", EDITOR, report_id=58, pages_sent=1).code == "report_absent"
+    assert _row(store, "rp-other")["ra_report_id"] is None
     assert _row(store, uid)["ra_report_id"] is None and _audits(store) == []
     assert _record(uid, EDITOR, report_id=58, pages_sent=1)["ra"]["by"] == EDITOR
 
