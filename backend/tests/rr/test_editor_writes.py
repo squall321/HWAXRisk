@@ -188,9 +188,6 @@ EDITOR_WRITES: frozenset[tuple[str, str]] = frozenset({
     ("POST", P + "/targets/{target_key}/cells/skip"),
     ("PUT", P + "/issues/{issue_id}"),
     ("POST", P + "/targets/{target_key}/report"),
-    # 종합 보고서 → RA 초안(docs/ra-report-draft.md) — 편집자 이상이 제 자격으로 보낸다. 이 표의 박스는 문이 꺼져 있어 주인 · 편집자가 같은
-    # 409 ra_report_off 를 받는다(쓰기 문은 지났다). 보기는 403, 남은 404 다.
-    ("POST", P + "/targets/{target_key}/report/ra-draft"),
     ("PUT", P + "/targets/{target_key}/verdict"),
     ("PUT", P + "/registry/{cluster_key:path}/status"),
     ("PUT", P + "/registry/{cluster_key:path}/merge"),

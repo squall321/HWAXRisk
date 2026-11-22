@@ -248,10 +248,6 @@ CASES: dict[tuple[str, str], tuple[Call, tuple[str, ...]]] = {
         ("issue",)),
     ("POST", P + "/targets/{target_key}/report"): (
         lambda i, who: routes.post_report(i["target"], routes.ReportBody(), ident=who), ("target",)),
-    # 종합 보고서 → RA 초안(docs/ra-report-draft.md) — 문은 기본 꺼짐이다. 쓰기 문이 스위치보다 먼저라 남은 없는 대상과 같은 404 이고,
-    # 주인은 그 문을 지나 409 ra_report_off 를 받는다.
-    ("POST", P + "/targets/{target_key}/report/ra-draft"): (
-        lambda i, who: routes.post_report_ra_draft(i["target"], routes.RaDraftBody(), ident=who), ("target",)),
     ("PUT", P + "/targets/{target_key}/verdict"): (
         lambda i, who: routes.put_verdict(i["target"], routes.VerdictBody(verdict="hold"), ident=who), ("target",)),
     ("PUT", P + "/registry/{cluster_key:path}/status"): (

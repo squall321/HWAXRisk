@@ -18,6 +18,7 @@ from app import board_transform as board_transform_module
 from app import ledger as ledger_module
 from app import ledger_numbers as ledger_numbers_module
 from app import ledger_entry, ledger_routes
+from app import report_ra
 from app import provenance as provenance_module
 from app import locate as locate_module
 from app.adapters import dyna as dyna_adapter
@@ -1471,21 +1472,44 @@ async def risk_export_report_bundle(target_key: Annotated[str, Field(description
 
 
 # ---------------------------------------------------------------- 스위치 뒤의 도구(기본 꺼짐 — 꺼진 박스의 tools/list 는 종전과 같다)
-# 종합 보고서 판을 부른 사람 이름의 Report Archive 초안으로(사용자 결정 2026-11-21 — docs/ra-report-draft.md). HWAXRISK_RA_REPORT_DRAFT 가 켜진
-# 박스에서만 등록한다(기동 때 한 번 읽는다). 이름이 risk_ 로 시작한다 — 리스크 심사 좌석에는 닿지 않는다(D-18 — 엔진이 리스크 앱 도구를 변경 ·
-# 스냅샷 둘만 열고 나머지를 이름으로 막는다). 쓰기 도구라 위임으로 확인된 사람만 부른다(entry.require_delegate).
-_A_RA_VERSION = ("보낼 종합 보고서 판(risk_get_report 응답의 version) — 주면 지금 판과 같을 때만 보낸다(다르면 409 report_version_moved)."
+# 종합 보고서 판을 Report Archive 초안으로 내보내는 두 창구(사용자 결정 2026-11-21 · 11-22 — docs/ra-report-draft.md). RA 에 쓰는 것은 포털이고
+# (그 사람의 RA 연결로) 이 앱은 재료를 내주고 결과를 적을 뿐이다 — 앱에 쓰기 토큰이 없다. HWAXRISK_RA_REPORT_DRAFT 가 켜진 박스에서만 등록한다
+# (기동 때 한 번 읽는다). 이름이 risk_ 로 시작한다 — 리스크 심사 좌석에는 닿지 않는다(D-18 — 엔진이 리스크 앱 도구를 변경 · 스냅샷 둘만 열고
+# 나머지를 이름으로 막는다). 둘 다 원장을 쓰는 도구라 위임으로 확인된 사람만 부른다(entry.require_delegate).
+_A_RA_VERSION = ("내줄 종합 보고서 판(risk_get_report 응답의 version) — 주면 지금 판과 같을 때만 내준다(다르면 409 report_version_moved)."
                  " 비우면 지금 판이다.")
+_A_RA_REPORT_UID = "적을 보고서 판(risk_report_ra_material 응답의 report_uid)."
+_A_RA_REPORT_ID = "RA 가 준 초안 번호(1 이상) — 초안을 만든 직후 먼저 적는다. 이미 적힌 번호와 다르면 409 ra_report_id_conflict 다."
+_A_RA_URL = "RA 가 준 초안 주소(/w/<공간>/reports/<번호>) — 꼴이 맞고 번호가 초안 번호와 같을 때만 적힌다."
+_A_RA_PAGES_SENT = "RA 에 실린 쪽 수(0 이상 pages_total 이하 — 줄어들지 않는다). pages_total 과 같고 까닭이 없으면 다 실린 것이다."
+_A_RA_ERROR_REASON = "멈춘 까닭 낱말(40자까지 — 예 rejected · unauthorized · transient). 멈추지 않았으면 비운다."
+_A_RA_ERROR_TEXT = f"멈춘 까닭 글({report_ra.ERROR_MAX}자까지)."
+_A_RA_UNKNOWN = ("초안을 만드는 호출의 결과를 모른다(불통 · 시간 초과)는 표시 — 참이면 초안 번호가 없어도 「보내는 중」 으로 남긴다(곧바로 다시"
+                 " 만들면 초안이 둘이 될 수 있다).")
 
 
-async def risk_report_to_ra(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
-                            version: Annotated[int | None, Field(description=_A_RA_VERSION)] = None) -> dict:
-    """종합 보고서 판을 Report Archive 초안으로 보내기 — 쓰기: 어느 대상의 보고서를 RA 초안으로 만들지 사용자에게 확인한 뒤 부른다, 그 대상의 지금 종합 보고서 판(risk_get_report 로 읽는 것)을 부른 사람의 RA 개인 공간에 초안으로 만든다(게시 · 태그 달기는 하지 않는다 — RA 에서 사람이 한다), 부른 사람의 등록된 포털 PAT 로만 보내고 박스의 서비스 자격으로 내려가지 않는다 — PAT 가 없으면 ra_pat_absent · 읽기 전용이면 ra_pat_read_only 로 까닭을 답하고 만들지 않는다, 한 판에 초안 하나다 — 이미 보낸 판이면 아무것도 만들지 않고 그 초안 번호를 돌려준다(created false · ra.report_id · ra.by 가 만든 사람), 여러 쪽이면 차례로 붙이고 도중에 끊기면 ra.state partial 로 남아 같은 사람이 다시 부르면 그 다음 쪽부터 잇는다, 비공개 과제는 올리지 않는다(ra_report_withheld), 편집자 이상만 부른다."""
-    return await _entry(entry.report_to_ra, target_key=target_key, version=version)
+async def risk_report_ra_material(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
+                                  version: Annotated[int | None, Field(description=_A_RA_VERSION)] = None) -> dict:
+    """종합 보고서 판을 Report Archive 초안으로 만들 재료 받기 — 쓰기(원장에 「보내는 중」 을 잡는다): 포털이 사람이 누른 호출에서 부른다, 그 대상의 지금 종합 보고서 판을 RA 초안으로 만들 재료를 준다 — title(그대로 쓴다 — 리스크 심사 좌석의 보고서 검색 거름이 읽는 머리가 들어 있다) · tags · template{id, version} · pages(쪽마다 {블록: [글…]} — 1쪽으로 초안을 만들고 2쪽부터 차례로 붙인다) · pages_total · ra(원장 — report_id 가 있으면 그 초안의 pages_sent 다음 쪽부터 잇는다), 이 앱은 RA 에 아무것도 보내지 않는다 — 받은 쪽이 그 사람의 RA 연결로 쓰고 결과를 risk_report_ra_record 로 적는다, 한 판에 초안 하나다 — 이미 다 실린 판이면 already 가 참이고 재료가 없다(ra.report_id 가 그 초안), 보내는 중인 판은 409 ra_report_in_progress · 다른 사람이 만들다 멈춘 초안은 409 ra_report_other_author, 비공개 과제는 내주지 않는다(ra_report_withheld), 포털의 창구다 — Claude 에서 손으로 부르지 않는다(답이 보고서 전체 쪽이라 MCP 결과 상한 밖이고, 받고 적지 않으면 그 판이 한동안 보내는 중으로 잡힌다 — 풀려면 risk_report_ra_record 에 error_reason 을 적는다), 편집자 이상만 부른다."""
+    return await _entry(entry.report_ra_material, target_key=target_key, version=version)
+
+
+async def risk_report_ra_record(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
+                                report_uid: Annotated[str, Field(description=_A_RA_REPORT_UID)],
+                                report_id: Annotated[int | None, Field(description=_A_RA_REPORT_ID)] = None,
+                                url: Annotated[str | None, Field(description=_A_RA_URL)] = None,
+                                pages_sent: Annotated[int | None, Field(description=_A_RA_PAGES_SENT)] = None,
+                                error_reason: Annotated[str | None, Field(description=_A_RA_ERROR_REASON)] = None,
+                                error_text: Annotated[str | None, Field(description=_A_RA_ERROR_TEXT)] = None,
+                                outcome_unknown: Annotated[StrictBool, Field(description=_A_RA_UNKNOWN)] = False) -> dict:
+    """Report Archive 초안으로 보낸 결과 적기 — 쓰기(원장): risk_report_ra_material 로 재료를 받아 간 그 사람만 적는다(아니면 409 ra_report_not_claimed), 사실만 준다 — 초안 번호(report_id) · 주소(url) · RA 에 실린 쪽 수(pages_sent) · 멈춘 까닭(error_reason · error_text), 상태는 앱이 정한다 — 까닭 없이 전부 실렸으면 sent · 덜 실렸으면 보내는 중 그대로(초안을 만든 직후 번호를 먼저 적어 둔다), 까닭이 있고 초안이 섰으면 partial(만든 사람이 다음 쪽부터 잇는다) · 초안이 없고 확실한 거절이면 보낸 적 없는 상태 · 초안이 없는데 결과를 모르면(outcome_unknown) 보내는 중으로 남는다, 감사 행은 실린 쪽이 늘었을 때만 선다, 편집자 이상만 부른다."""
+    return await _entry(entry.report_ra_record, target_key=target_key, report_uid=report_uid, report_id=report_id, url=url,
+                        pages_sent=pages_sent, error_reason=error_reason, error_text=error_text, outcome_unknown=outcome_unknown)
 
 
 SWITCHED_TOOLS: tuple[tuple[str, Any, Any], ...] = (
-    ("risk_report_to_ra", risk_report_to_ra, config.ra_report_draft_enabled),
+    ("risk_report_ra_material", risk_report_ra_material, config.ra_report_draft_enabled),
+    ("risk_report_ra_record", risk_report_ra_record, config.ra_report_draft_enabled),
 )
 
 

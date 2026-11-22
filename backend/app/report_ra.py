@@ -1,25 +1,29 @@
-# 종합 보고서 판을 그 사람의 자격으로 Report Archive 초안으로 보내는 문 — 쪽 투영 · 제목 · 원장(rr_reports.ra_*) · 이어 보내기
-"""사용자 결정 2026-11-21 — 문만 짓고 기본은 끈다(`HWAXRISK_RA_REPORT_DRAFT`, docs/ra-report-draft.md).
+# 종합 보고서 판을 Report Archive 초안으로 내보내는 문의 앱 쪽 — 재료 내주기(쪽 투영 · 제목 · 태그 · 보내는 중 잡기)와 결과 적기(원장 rr_reports.ra_*)
+"""사용자 결정 2026-11-21(문만 짓고 기본은 끈다 — `HWAXRISK_RA_REPORT_DRAFT`) · 11-22(포털이 그 사람 명의로 RA 에 쓴다 — docs/ra-report-draft.md).
 
-앱 사본(rr_reports)이 정본이고 RA 초안은 그 투영이다. 저절로 보내지 않는다 — 사람이 부른 호출일 때만, 그 사람의 등록된 포털 PAT 로만
-보낸다(자격은 부르는 쪽 routes 가 고른다 — 이 모듈과 ra_client 는 자격 저장소를 읽지 않는다). 한 판에 초안 하나다 — 만든 초안 번호를
-원장에 적고 다시 부르면 그것을 돌려준다. 초안까지만 만든다 — 태그 달기 · 게시는 부르지 않는다.
+**이 앱은 RA 에 쓰지 않는다.** 쓰기 자격을 두지 않는다 — 앱이 받는 사람 PAT 는 읽기 전용이라 게이트웨이가 쓰기를 거절한다(11-21 에 지었던
+앱이 직접 보내는 길은 걷었다). RA 에 쓰는 것은 포털이다(`/보고서` · 발표자료와 같은 길 — 그 사람의 RA 연결). 이 모듈은 두 창구의 본체다.
 
-꼴은 재설계 설계서(HWAXPortal docs/risk-review-redesign/reference/spec-wp4-issues-synthesis.md 3.8.4 · 3.8.5)를 따른다 — RA `deliberation`
-템플릿의 블록 넷(background · results · recommendation · minutes)에 글 목록을 싣고, 항목은 1,900자에서 나누며(RA 는 항목 하나가 2,000자를
-넘으면 보고서 전체를 거절한다), 블록 하나에 한 쪽 180개까지 실어 넘치면 다음 쪽으로 넘긴다. 1쪽은 미리보기(dry_run)로 경고를 본 뒤 만들고
-2쪽부터 차례로 붙인다. 설계서와 다른 것은 둘이다 — 자동 전송(동기 틱 · 백오프)이 없고, 자격이 박스 쓰기 PAT 가 아니라 부른 사람의 것이다.
+- 내주기(`material`) — 그 판을 RA 초안으로 만들 재료: 제목(엔진의 D-18 거름이 읽는 머리 둘) · 태그 · 템플릿 · RA 쪽 전부. 내주면서 「보내는 중」
+  을 잡는다 — 한 판에 초안 하나 · 낡은 「보내는 중」 은 다시 잡는다 · 초안이 선 판은 만든 사람만 잇는다.
+- 적기(`record`) — 포털이 RA 에 쓴 결과를 원장에 적는다: 초안 번호 · 주소 · 실린 쪽 수 · 멈춘 까닭. 재료를 받아 간 그 사람만 적는다. 상태는 앱이
+  적힌 사실에서 정한다(부르는 쪽이 상태 낱말을 주지 않는다).
+
+앱 사본(rr_reports)이 정본이고 RA 초안은 그 투영이다. 저절로 보내지 않는다 — 사람이 포털 화면에서 누른 호출일 때만 포털이 두 창구를 그 사람
+신원(게이트웨이 위임)으로 부른다. 꼴은 재설계 설계서(HWAXPortal docs/risk-review-redesign/reference/spec-wp4-issues-synthesis.md 3.8.4 · 3.8.5)를
+따른다 — RA `deliberation` 템플릿의 블록 넷(background · results · recommendation · minutes)에 글 목록을 싣고, 항목은 1,900자에서 나누며(RA 는
+항목 하나가 2,000자를 넘으면 보고서 전체를 거절한다), 블록 하나에 한 쪽 180개까지 실어 넘치면 다음 쪽으로 넘긴다.
 """
 from __future__ import annotations
 
 import gzip
 import json
 import math
+import re
 from typing import Any, Mapping, Sequence
 
 from app import common, registry
 from app.errors import AppError
-from app.ra_client import RaReportClient, report_id_of
 
 BLOCKS: tuple[str, ...] = ("background", "results", "recommendation", "minutes")
 # 블록 하나에 한 쪽이 싣는 항목 수(설계서 3.8.4 — 엔진은 200 · 400 까지 싣는다. RA 서버의 블록당 상한은 확인하지 못했다).
@@ -34,22 +38,16 @@ ENGINE_TITLE_HEAD = "심의 — "
 # 앱이 지은 판 제목 앞의 표지(synth.assemble_report — 근거 등급이 전부 경험칙일 때).
 HEURISTIC_HEAD = "[가설 단계] "
 TAGS: tuple[str, ...] = ("리스크심사", "종합보고서")
-# 보내는 중(sending) 표시가 이보다 오래되면 죽은 시도로 보고 다시 잡게 한다(초) — 호출 하나의 기한(ra_client.SEND_DEADLINE_S 120초)보다 넉넉히 길다.
+# 보내는 중(sending) 표시가 이보다 오래되면 죽은 시도로 보고 다시 잡게 한다(초) — 포털이 RA 호출 하나를 기다리는 한도보다 넉넉히 길다.
 CLAIM_STALE_S = 900
 # 원장 칸(rr_reports — 스키마 v9). 이 박스의 RA · 보낸 사람의 개인 공간의 것이라 반출 · 들여오기에 싣지 않는다(app/export.py).
 LEDGER_COLUMNS: tuple[str, ...] = ("ra_state", "ra_report_id", "ra_url", "ra_pages_sent", "ra_pages_total", "ra_template", "ra_by",
                                    "ra_at", "ra_error")
-# 실패 사유 낱말의 글 — ra_client 의 가름(_result)과 같은 낱말이고, 고칠 곳은 사람 자격의 것이다.
-FAIL_TEXT: dict[str, str] = {
-    "unauthorized": "게이트웨이 · RA 가 그 사람의 포털 PAT 를 받지 않는다(만료 · 폐기) — 웹 설정 화면에서 다시 등록한다",
-    "read_only": "그 사람의 포털 PAT 가 읽기 전용이다(scopes 에 read 만)",
-    "forbidden": "그 사람의 계정으로 RA 에 쓸 수 없다(포털 권한표 · 포털 '외부 연결' 의 RA 등록을 본다)",
-    "tool_missing": "게이트웨이에 RA 보고서 도구가 없다(RA 백엔드가 붙어 있지 않다)",
-    "rejected": "RA 가 받지 않았다",
-    "not_found": "RA 가 그 보고서를 찾지 못했다(초안이 지워졌을 수 있다)",
-    "transient": "게이트웨이 · RA 가 답하지 못했다(불통 · 시간 초과)",
-    "no_report_id": "RA 의 답에서 보고서 번호를 읽지 못했다",
-}
+# 적는 쪽이 준 까닭 글의 상한(원장 ra_error 한 칸).
+ERROR_MAX = 300
+# RA 가 주는 보고서 주소의 꼴(/w/<공간>/reports/<번호>) — 꼴이 맞고 그 번호가 적는 초안 번호일 때만 원장에 싣는다(에이전트 서버 _ra_report_url 과
+# 같은 규칙 — 꼴이 다른 글을 주소 칸에 두지 않는다).
+_URL_RE = re.compile(r"/w/[^/\s]+/reports/(\d+)")
 
 
 # ---------------------------------------------------------------- 투영 — 저장된 쪽 → RA 쪽
@@ -112,30 +110,21 @@ def _set(store: Any, report_uid: str, **columns: Any) -> None:
                   [*(columns[name] for name in names), report_uid])
 
 
-def _failed(code: str, text: str, row: Mapping[str, Any] | None, *, extra: str = "") -> AppError:
-    """보내다 멈춘 까닭 — 읽기 전용 거절은 409 ra_pat_read_only(자격을 고칠 일), 그 밖은 502 ra_send_failed. detail 에 사유 낱말과 원장."""
-    reason = FAIL_TEXT.get(code, code)
-    detail = {"reason": code, "ra": view(row)}
-    if code == "read_only":
-        return AppError("ra_pat_read_only", f"{reason} — 게이트웨이가 RA 초안 쓰기를 거절했다. {text}{extra}", 409, detail=detail)
-    return AppError("ra_send_failed", f"RA 초안을 보내지 못했다 — {reason}. {text}{extra}", 502, detail=detail)
+# ---------------------------------------------------------------- 내주기 — 재료와 「보내는 중」 잡기
+def material(store: Any, report_uid: str, *, actor: str, template: tuple[str, int], now: int | None = None) -> dict:
+    """그 판을 RA 초안으로 만들 재료를 내주고 「보내는 중」 을 잡는다. 반환 {already, ra(원장)} — already 가 참이면 이미 다 실린 판이라 재료가
+    없다(아무것도 잡지 않는다). 거짓이면 {title, tags, template{id, version}, pages[{블록: [글…]}], pages_total, orphan_possible} 가 함께 온다.
 
-
-def send(store: Any, report_uid: str, *, actor: str, client: RaReportClient, template: tuple[str, int],
-         now: int | None = None) -> dict:
-    """그 판을 RA 초안으로 보낸다(쪽 단위 · 이어 보내기). 반환 {ra(원장), created(이 호출이 초안을 만들었나), advanced(이 호출이 RA 에 실은
-    쪽 수), warnings(RA 가 버렸다고 알린 것), orphan_possible(앞 시도가 RA 에 초안을 남겼을 수 있다)}.
-
-    이미 다 보낸 판은 아무것도 부르지 않고 원장을 돌려준다. 초안이 선 판(partial)은 만든 사람만 잇는다 — 초안이 그 사람의 RA 개인 공간에
-    있다. 보내는 중(sending)인 판은 둘째 호출을 받지 않는다(409) — 그 표시가 CLAIM_STALE_S 보다 낡으면 죽은 시도로 보고 다시 잡는다.
-    확실한 거절(권한 · 템플릿 · 형식)은 원장을 보낸 적 없는 상태로 돌린다. 결과를 모르는 실패(불통 · 시간 초과 · 번호를 읽지 못함)는 초안을
-    만드는 호출이었으면 sending 으로 남긴다 — 곧바로 다시 만들면 초안이 둘이 될 수 있다."""
+    원장의 `ra.report_id` · `ra.pages_sent` 가 이어 보낼 자리다 — 번호가 없으면 1쪽으로 초안을 만들 차례고, 있으면 그 초안의 pages_sent 다음
+    쪽부터 붙일 차례다. 초안이 선 판은 만든 사람만 잇는다(초안이 그 사람의 RA 개인 공간에 있다). 「보내는 중」 인 판은 둘째 호출을 받지
+    않는다(409) — 그 표시가 CLAIM_STALE_S 보다 낡으면 죽은 시도로 보고 다시 잡는다. 그때 초안 번호가 없으면 앞 시도가 RA 에 초안을 만들고 번호를
+    적지 못했을 수 있다(`orphan_possible`)."""
     now = common.now_epoch() if now is None else int(now)
     row = _row(store, report_uid)
     if row is None:
         raise AppError("report_absent", f"보고서 판이 없다 — {report_uid}.", 404)
     if row["ra_state"] == "sent":
-        return {"ra": view(row), "created": False, "advanced": 0, "warnings": [], "orphan_possible": False}
+        return {"already": True, "ra": view(row)}
     pages = ra_pages(json.loads(gzip.decompress(row["pages_gz"]).decode("utf-8")))
     if not pages:
         raise AppError("ra_report_empty", "이 판에는 보낼 쪽이 없다(폐기로 쪽이 비워졌거나 빈 판이다).", 409)
@@ -149,60 +138,79 @@ def send(store: Any, report_uid: str, *, actor: str, client: RaReportClient, tem
         " WHERE report_uid = ? AND (ra_state IS NULL OR ra_state = 'partial' OR (ra_state = 'sending' AND COALESCE(ra_at, 0) <= ?))"
         " AND (ra_report_id IS NULL OR ra_by = ?)",
         (actor, now, len(pages), template_text, report_uid, now - CLAIM_STALE_S, actor))
+    current = _row(store, report_uid) or row
     if claimed != 1:
-        current = _row(store, report_uid) or row
         if current["ra_state"] == "sent":
-            return {"ra": view(current), "created": False, "advanced": 0, "warnings": [], "orphan_possible": False}
+            return {"already": True, "ra": view(current)}
         raise AppError("ra_report_in_progress",
                        f"이 판은 지금 RA 로 보내는 중이다({current['ra_by']}) — 끝난 뒤 다시 부른다. 그 시도가 죽었으면 {CLAIM_STALE_S // 60}분"
                        " 뒤에 다시 잡을 수 있다.", 409, detail={"by": current["ra_by"], "ra": view(current)})
-    # 낡은 sending 을 다시 잡았는데 초안 번호가 없다 — 앞 시도가 RA 에 초안을 만들고 번호를 적지 못했을 수 있다(확인할 길이 없다).
-    orphan_possible = row["ra_state"] == "sending" and row["ra_report_id"] is None
-    report_id, sent, created, warnings = row["ra_report_id"], int(row["ra_pages_sent"] or 0), False, []
+    return {"already": False, "title": ra_title(store, row["target_key"], row), "tags": tags_of(row["target_key"]),
+            "template": {"id": template[0], "version": template[1]}, "pages": pages, "pages_total": len(pages),
+            "ra": view(current),
+            # 낡은 「보내는 중」 을 다시 잡았는데 초안 번호가 없다 — 앞 시도가 RA 에 초안을 남겼을 수 있다(확인할 길이 없다).
+            "orphan_possible": row["ra_state"] == "sending" and row["ra_report_id"] is None}
 
-    if report_id is None:
-        draft = {"template_id": template[0], "template_version": template[1], "title": ra_title(store, row["target_key"], row),
-                 "blocks": pages[0], "tags": tags_of(row["target_key"])}
-        preview = client.create_draft(**draft, dry_run=True)
-        if not preview["ok"]:                      # 미리보기는 만들지 않는다 — 어떤 실패든 보낸 적 없는 상태로 돌린다
-            _set(store, report_uid, ra_state=None, ra_error=preview["text"])
-            raise _failed(preview["code"], preview["text"], _row(store, report_uid))
-        dropped = [str(w) for w in preview["result"].get("warnings") or ()]
-        if dropped:
-            _set(store, report_uid, ra_state=None, ra_error=f"template_mismatch: {dropped[0]}"[:300])
-            raise AppError("ra_template_mismatch",
-                           f"RA 템플릿 {template_text} 이 이 보고서의 블록을 받지 않는다 — 만들지 않았다(RA 는 형식이 맞지 않는 블록을 경고만"
-                           " 내고 버린다). 박스의 템플릿 설정(HWAXRISK_RA_REPORT_TEMPLATE · _VERSION)을 본다.", 409,
-                           detail={"warnings": dropped, "template": template_text})
-        made = client.create_draft(**draft)
-        found = report_id_of(made["result"]) if made["ok"] else None
-        if found is None:
-            code = made["code"] if not made["ok"] else "no_report_id"
-            text = made["text"] if not made["ok"] else f"no_report_id: {common.canonical_json(made['result'])[:200]}"
-            if made["ok"] or made["retry"]:        # 결과를 모른다 — sending 으로 남긴다(곧바로 다시 만들지 않게)
-                _set(store, report_uid, ra_error=text)
-                raise _failed(code, text, _row(store, report_uid),
-                              extra=f" 초안이 생겼는지 알 수 없다 — RA 의 내 공간을 확인하고, {CLAIM_STALE_S // 60}분 뒤에 다시 부를 수 있다.")
-            _set(store, report_uid, ra_state=None, ra_error=text)
-            raise _failed(code, text, _row(store, report_uid))
-        report_id, sent, created = found, 1, True
-        warnings += [str(w) for w in made["result"].get("warnings") or ()]
-        url = made["result"].get("url")
-        _set(store, report_uid, ra_report_id=report_id, ra_url=url if isinstance(url, str) else None, ra_pages_sent=1,
-             ra_state="partial" if len(pages) > 1 else "sent")
-    start = sent
-    for page_no in range(sent + 1, len(pages) + 1):
-        added = client.add_page(report_id, page_no, pages[page_no - 1])
-        if not added["ok"]:
-            _set(store, report_uid, ra_state="partial", ra_error=added["text"])
-            failure = _failed(added["code"], added["text"], _row(store, report_uid),
-                              extra=f" 초안 #{report_id} 에 {sent}/{len(pages)}쪽까지 실렸다 — 다시 부르면 그 다음 쪽부터 잇는다.")
-            failure.detail["advanced"] = sent - start + int(created)
-            failure.detail["orphan_possible"] = orphan_possible
-            raise failure
-        sent = page_no
-        warnings += [str(w) for w in added["result"].get("warnings") or ()]
-        _set(store, report_uid, ra_pages_sent=sent)
-    _set(store, report_uid, ra_state="sent", ra_error=None)
-    return {"ra": view(_row(store, report_uid)), "created": created, "advanced": sent - start + int(created), "warnings": warnings,
-            "orphan_possible": orphan_possible}
+
+# ---------------------------------------------------------------- 적기 — RA 에 쓴 결과
+def _count(value: Any, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise AppError("E100", f"{name} 는 0 이상의 정수다 — {value!r}.", 422)
+    return value
+
+
+def record(store: Any, report_uid: str, *, actor: str, report_id: Any = None, url: Any = None, pages_sent: Any = None,
+           error: Mapping[str, Any] | None = None, unknown: bool = False, now: int | None = None) -> dict:
+    """RA 에 쓴 결과를 원장에 적는다 — 재료를 받아 간(「보내는 중」 을 잡은) 그 사람만. 반환 {ra(원장), advanced(이번에 늘어난 실린 쪽 수),
+    created(이번에 초안 번호가 처음 적혔나)}.
+
+    적는 것은 사실이다 — 초안 번호(`report_id`) · 주소(`url`) · RA 에 실린 쪽 수(`pages_sent`) · 멈춘 까닭(`error{reason, text}`). 상태는 앱이
+    정한다. 까닭 없이 전부 실렸으면 sent, 덜 실렸으면 「보내는 중」 그대로다(초안 번호를 먼저 적어 둔다 — 그 뒤에 끊겨도 초안을 잃지 않는다).
+    까닭이 있으면 — 초안이 섰으면 partial(만든 사람이 다음 쪽부터 잇는다), 초안이 없고 확실한 거절이면 보낸 적 없는 상태로 돌린다(곧바로 다시 부를
+    수 있다), 초안이 없는데 결과를 모르면(`unknown` — 만드는 호출이 불통 · 시간 초과로 끝났다) 「보내는 중」 으로 남긴다(곧바로 다시 만들면
+    초안이 둘이 될 수 있다 — CLAIM_STALE_S 뒤에 다시 잡는다). 실린 쪽 수는 줄어들지 않고 보낼 쪽 수를 넘지 않는다. 이미 적힌 초안 번호와 다른
+    번호는 받지 않는다."""
+    now = common.now_epoch() if now is None else int(now)
+    row = _row(store, report_uid)
+    if row is None:
+        raise AppError("report_absent", f"보고서 판이 없다 — {report_uid}.", 404)
+    had_id, had_sent, total = row["ra_report_id"], int(row["ra_pages_sent"] or 0), int(row["ra_pages_total"] or 0)
+    given_id = None if report_id is None else _count(report_id, "report_id")
+    if given_id == 0:
+        raise AppError("E100", "report_id 는 1 이상이다.", 422)
+    sent = had_sent if pages_sent is None else _count(pages_sent, "pages_sent")
+    if row["ra_state"] != "sending" or row["ra_by"] != actor:
+        # 다 실린 판에 같은 사실을 다시 적는 것(답을 잃고 다시 부른 것)은 그대로 받는다 — 그 밖에는 재료를 받아 간 사람이 아니다.
+        if (row["ra_state"] == "sent" and row["ra_by"] == actor and error is None and given_id in (None, had_id)
+                and sent == had_sent):
+            return {"ra": view(row), "advanced": 0, "created": False}
+        raise AppError("ra_report_not_claimed",
+                       "이 판의 재료를 받아 간(보내는 중인) 사람만 결과를 적는다 — 먼저 재료를 받는다.", 409,
+                       detail={"by": row["ra_by"], "ra": view(row)})
+    if had_id is not None and given_id not in (None, had_id):
+        raise AppError("ra_report_id_conflict",
+                       f"이 판에는 이미 RA 초안 #{had_id} 가 적혀 있다 — 다른 번호(#{given_id})로 바꾸지 않는다.", 409,
+                       detail={"ra": view(row)})
+    known_id = had_id if had_id is not None else given_id
+    if sent < had_sent or sent > total:
+        raise AppError("E100", f"pages_sent 는 {had_sent} 이상 {total} 이하다(실린 쪽 수는 줄지 않는다) — {sent}.", 422)
+    if sent and known_id is None:
+        raise AppError("E100", "초안 번호(report_id) 없이 실린 쪽을 적을 수 없다.", 422)
+    columns: dict[str, Any] = {"ra_report_id": known_id, "ra_pages_sent": sent if known_id is not None else row["ra_pages_sent"]}
+    hit = _URL_RE.fullmatch(url) if isinstance(url, str) else None
+    if hit is not None and known_id is not None and int(hit.group(1)) == known_id:
+        columns["ra_url"] = url
+    if error is None:
+        done = known_id is not None and sent == total
+        columns.update(ra_state="sent" if done else "sending", ra_error=None, ra_at=now)
+    else:
+        reason = " ".join(str(error.get("reason") or "failed").split())[:40]
+        text = " ".join(str(error.get("text") or "").split())
+        columns["ra_error"] = f"{reason}: {text}"[:ERROR_MAX]
+        if known_id is not None:
+            columns["ra_state"] = "partial"
+        elif not unknown:
+            columns["ra_state"] = None
+    _set(store, report_uid, **columns)
+    return {"ra": view(_row(store, report_uid)), "advanced": (sent - had_sent) if known_id is not None else 0,
+            "created": had_id is None and known_id is not None}

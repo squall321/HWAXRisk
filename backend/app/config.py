@@ -227,11 +227,12 @@ LEDGER_KNOBS: tuple[Knob, ...] = (
     Knob("HWAXRISK_BUNDLE_MAX_ITEMS", "risk_bundle_max_items", DEFAULT_BUNDLE_MAX_ITEMS, minimum=2),
     Knob("HWAXRISK_BUNDLE_MAX_CHARS", "risk_bundle_max_chars", DEFAULT_BUNDLE_MAX_CHARS, minimum=1),
 )
-# 종합 보고서를 Report Archive 초안으로 보내는 문(사용자 결정 2026-11-21 — 문만 짓고 기본은 끈다, docs/ra-report-draft.md). 켜도 저절로
-# 보내지 않는다 — 사람이 부른 호출(POST /targets/{key}/report/ra-draft · MCP risk_report_to_ra)일 때만, 그 사람의 등록된 포털 PAT 로만 보낸다.
-# 꺼져 있으면 그 REST 는 409 ra_report_off 이고 MCP 도구는 목록에 없다(기동 때 한 번 읽는다). 템플릿 id · 판은 박스가 RA 에 등록한 형식
-# (sys.<system>.<kind>)으로 바꿀 수 있다 — 포털 · 게이트웨이 · 에이전트 서버는 같은 값을 박스 파일(HWAXPortal infra/ra-formats.local.json)에서
-# 읽지만 이 앱은 SIF 안이라 그 파일을 못 읽는다. 박스에서 두 곳을 같은 값으로 둔다.
+# 종합 보고서를 Report Archive 초안으로 내보내는 문(사용자 결정 2026-11-21 — 문만 짓고 기본은 끈다 · 11-22 — RA 에 쓰는 것은 포털,
+# docs/ra-report-draft.md). 켜도 저절로 보내지 않는다 — 사람이 포털 화면에서 누른 호출일 때만 포털이 이 앱의 두 창구(MCP risk_report_ra_material ·
+# risk_report_ra_record)를 그 사람 신원으로 부르고 그 사람의 RA 연결로 쓴다. 이 앱은 RA 에 쓰지 않는다(쓰기 토큰이 없다). 꺼져 있으면 두 도구는
+# 목록에 없다(기동 때 한 번 읽는다). 템플릿 id · 판은 이 손잡이가 정본이다 — 앱이 재료에 실어 주는 값을 포털이 그대로 쓴다. 박스가 RA 에 등록한
+# 형식(sys.<system>.<kind> — 에이전트 서버 · 게이트웨이는 박스 파일 HWAXPortal infra/ra-formats.local.json 으로 고른다)으로 바꿨으면 같은 값을
+# 여기에도 적는다(이 앱은 SIF 안이라 그 파일을 못 읽는다).
 DEFAULT_RA_REPORT_TEMPLATE = "deliberation"
 RA_REPORT_KNOBS: tuple[Knob, ...] = (
     Knob("HWAXRISK_RA_REPORT_DRAFT", "risk_ra_report_draft", False, "bool"),

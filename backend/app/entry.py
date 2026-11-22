@@ -249,13 +249,21 @@ def set_project_subject(ident: identity.Identity, *, project_id: str, sp_task: s
     return {**out, "web": web_paths(project_id=project_id)}
 
 
-def report_to_ra(ident: identity.Identity, *, target_key: str, version: int | None = None) -> dict:
-    """`POST /api/targets/{key}/report/ra-draft` — 그 대상의 지금 종합 보고서 판을 부른 사람 이름의 Report Archive 초안으로(사용자 결정
-    2026-11-21 — 기본 꺼짐). 이미 보낸 판이면 원장의 초안 번호를 돌려준다(created false)."""
+def report_ra_material(ident: identity.Identity, *, target_key: str, version: int | None = None) -> dict:
+    """종합 보고서 판을 RA 초안으로 만들 재료를 내주고 「보내는 중」 을 잡는다(사용자 결정 2026-11-22 — RA 에 쓰는 것은 포털이다, 기본 꺼짐).
+    이 앱은 RA 에 아무것도 보내지 않는다."""
     require_delegate(ident)
-    out = routes.report_ra_draft(target_key, version=version, ident=ident)
-    project = routes.get_store().query_one("SELECT project_id FROM rr_targets WHERE target_key = ?", (target_key,))
-    return {**out, "web": web_paths(project_id=project["project_id"] if project is not None else None, target_key=target_key)}
+    return routes.report_ra_material(target_key, version=version, ident=ident)
+
+
+def report_ra_record(ident: identity.Identity, *, target_key: str, report_uid: str, report_id: int | None = None,
+                     url: str | None = None, pages_sent: int | None = None, error_reason: str | None = None,
+                     error_text: str | None = None, outcome_unknown: bool = False) -> dict:
+    """포털이 RA 에 쓴 결과를 원장에 적는다 — 재료를 받아 간 그 사람만."""
+    require_delegate(ident)
+    body = _body(routes.RaRecordBody, report_uid=report_uid, report_id=report_id, url=url, pages_sent=pages_sent,
+                 error_reason=error_reason, error_text=error_text, outcome_unknown=outcome_unknown)
+    return routes.report_ra_record(target_key, body, ident=ident)
 
 
 def _visible(email: str, project_id: str) -> None:
