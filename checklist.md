@@ -365,6 +365,8 @@
   누락 0(`tests/test_capture_scale.py` — 앱 쪽 몫만 잰다). 남은 것 — 실제 StepForge 가 답하는 시간까지 든 실측(cae00).
 - [ ] **cae00 카드 분포 측정 한 번(사람)** — `backend/scripts/card_window_census.py`(B32 · context-notes W-D 절)를 cae00 명단 전원으로.
   절차는 context-notes 「W-D — 리스크 20만 창 카드 분포」의 'cae00 에서 한 번' 이다
+- [ ] **cae00 단위 크기 분포 측정 한 번(사람)** — `backend/scripts/unit_window_census.py`(읽기 전용 · 원장 `mode=ro`, 포털 docs/risk-200k W-D23).
+  한 줄 명령과 읽는 법은 포털 `docs/risk-200k/server-setup.md` 6절이다(context-notes 「2026-11-24 단위 쪽」)
 
 **이미 실측된 것**(다시 하지 않는다) — SIF 빌드·기동·Caddy 라우트·게이트웨이 `heax-hwax_risk` 자동 흡수(`POST /mcp` 200 · `tools/list` 응답,
 `var/logs/integration_hwax_risk.log`) · `var/app_data/hwax_risk/` 생성과 DB 지속 · 로컬 기동 3점.

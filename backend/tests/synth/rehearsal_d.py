@@ -23,6 +23,7 @@
   7 cancel    — 도는 중 취소 → cancelling → cancelled(그 사이 새 잡의 409 를 적는다). 과제 폐기로 잡이 루프 밖에서 닫히면 새 잡은
                 409 review_in_flight 다.
   live        — 이 하네스가 띄운 프로세스가 이 박스의 실 저장소를 연 적이 없고(몇 초마다 /proc/<pid>/fd 를 훑는다), 실 저장소의 크기·mtime 이 앞뒤로 같다.
+  8 · 9       — (--long-cards) 긴 카드의 조각 · 쪽과 놓침 0 · (--giant-unit) 홀로 창을 넘는 단위의 단위 쪽과 그 칸의 놓침 0(HWAXPortal docs/risk-200k).
 
 안전(실사고가 있던 자리 — HWAXPortal docs/gotchas · M2.md 4.6.2):
   - 떠 있는 서비스 포트를 쓰지 않는다. 빈 포트를 고르고 띄우기 직전에 비었는지 다시 본다.
@@ -586,6 +587,21 @@ class RiskDb:
 
 
 # ════════════════════════════════════════════════════════════════════ seed — 리스크 앱 venv 의 자식으로 돈다(app 을 여기서만 들인다)
+def inflate_evidence(store, target_key: str, unit_id: str, chars: int) -> None:
+    """그 단위의 얼린 근거(rr_units.evidence_gz)에 chars 자의 근거 줄 하나를 붙인다(--giant-unit — 홀로 창을 넘는 단위). 문장마다 번호를
+    달아(끝 '다.') 엔진이 문장 경계로 나눈 조각이 원문의 어느 자리인지 하나로 정해진다. 근거 지문(evidence_sha)은 그대로 둔다 — 이 원장의
+    첫 잡이라 다시 돌기를 볼 일이 없다."""
+    row = store.query_one("SELECT evidence_gz FROM rr_units WHERE target_key = ? AND unit_id = ?", (target_key, unit_id))
+    frozen = json.loads(gzip.decompress(row["evidence_gz"])) if row and row["evidence_gz"] else {}
+    text, k = "", 0
+    while len(text) < chars:
+        text += f"{k}번째 조회 — 보스 둘레 리브의 접촉 압력이 국부적으로 오른다. "
+        k += 1
+    evidence = [*(frozen.get("evidence") or []), {"ref": "tool:rehearsal-giant", "text": text[:chars]}]
+    blob = gzip.compress(json.dumps({**frozen, "evidence": evidence}, ensure_ascii=False).encode("utf-8"), mtime=0)
+    store.execute("UPDATE rr_units SET evidence_gz = ? WHERE target_key = ? AND unit_id = ?", (blob, target_key, unit_id))
+
+
 def cmd_seed(args: argparse.Namespace) -> int:
     """review_rig 의 생산자로 임시 원장을 씨앗한다 — 합성 40건 쌍 → 실제 캡처·diff → create_target(flow='cells'). 대상 셋(본 잡 ·
     취소 · 폐기)이 각자 과제를 갖는다. 데이터 디렉터리의 knobs.env·secrets.env 는 run 이 먼저 적는다."""
@@ -627,6 +643,11 @@ def cmd_seed(args: argparse.Namespace) -> int:
            "background_only": rig.BACKGROUND_ONLY, "zero_cards": rig.ZERO_CARDS, "card_experts": list(rig.CARD_EXPERTS),
            "targets": targets, "app_file": str(app_file), "schema_version": store.schema_version(),
            "caps": {k: getattr(cfg, v) for k, v in KNOB_ATTRS.items()}}
+    if args.giant_unit:
+        main = targets[0]["target_key"]
+        uid = units.load_units(store, main, reviewable_only=True)[0]["unit_id"]
+        inflate_evidence(store, main, uid, args.giant_unit)
+        out["giant_unit"] = {"target_key": main, "unit_id": uid, "chars": args.giant_unit}
     close_store()
     Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     return 0
@@ -725,26 +746,28 @@ class Rehearsal:
     # ---------------------------------------------------------------- 씨앗
     def seed(self) -> None:
         knobs = dict(KNOBS)
-        if self.args.long_cards:
-            # 긴 카드 모드는 카드 대조의 조각 · 쪽을 본다 — 근거 꾸러미 실호출(M3 C3-1)은 이 하네스의 게이트웨이 싱크가 물성 도구를
+        if self.args.long_cards or self.args.giant_unit:
+            # 긴 카드 · 큰 단위 모드는 카드 대조의 조각 · 쪽을 본다 — 근거 꾸러미 실호출(M3 C3-1)은 이 하네스의 게이트웨이 싱크가 물성 도구를
             # 503 으로 받아 그 단위가 여섯 번 다시 한 뒤(약 31분)에야 얼어 본 잡이 기한(1800초)을 넘긴다. 끄고 그 사실을 적는다.
             knobs["HWAXRISK_EVIDENCE_LIVE"] = "0"
-            self.note("긴 카드 모드 — 근거 꾸러미 실호출을 껐다(HWAXRISK_EVIDENCE_LIVE=0 · 게이트웨이 싱크가 물성 도구를 503 으로 받는다)")
+            self.note("긴 카드 · 큰 단위 모드 — 근거 꾸러미 실호출을 껐다(HWAXRISK_EVIDENCE_LIVE=0 · 게이트웨이 싱크가 물성 도구를 503 으로 받는다)")
         (self.risk_data / "knobs.env").write_text("".join(f"{k}={v}\n" for k, v in knobs.items()), encoding="utf-8")
         sec = self.risk_data / "secrets.env"
         sec.write_text(f"HWAXRISK_PORTAL_PAT={SERVICE_PAT}\nHWAXRISK_HEAX_GATEWAY_SECRET={self.gw_secret}\n", encoding="utf-8")
         sec.chmod(0o600)
         out = self.root / "seed.json"
         env = {**base_env(), "HWAXRISK_DATA_DIR": str(self.risk_data)}
+        giant = ["--giant-unit", str(int(self.args.ctx * 0.9))] if self.args.giant_unit else []
         r = subprocess.run([str(self.risk_py), str(Path(__file__).resolve()), "seed", "--data-dir", str(self.risk_data),
-                            "--out", str(out)], cwd=str(BACKEND), env=env, capture_output=True, text=True, timeout=600)
+                            "--out", str(out), *giant], cwd=str(BACKEND), env=env, capture_output=True, text=True, timeout=600)
         (self.logs / "seed.log").write_text(r.stdout + r.stderr, encoding="utf-8")
         if r.returncode != 0:
             raise RuntimeError(f"seed 실패 rc={r.returncode} — {(r.stdout + r.stderr)[-1500:]}")
         self.seedinfo = json.loads(out.read_text(encoding="utf-8"))
         self.owner = self.seedinfo["owner"]
         self.targets = {t["role"]: t for t in self.seedinfo["targets"]}
-        self.ev["seed"] = {k: self.seedinfo[k] for k in ("owner", "targets", "app_file", "schema_version", "caps")}
+        self.ev["seed"] = {k: self.seedinfo[k] for k in ("owner", "targets", "app_file", "schema_version", "caps", "giant_unit")
+                           if k in self.seedinfo}
         log(f"seed — {[(t['role'], t['target_key'], t['units']) for t in self.seedinfo['targets']]}")
 
     # ---------------------------------------------------------------- 띄우기
@@ -1064,6 +1087,46 @@ class Rehearsal:
         self.check("8_long_cards_all_read", ok, ctx=self.args.ctx, results=len(metas), chunked=dict(chunked),
                    paged=dict(paged), invariants=invariants[:10], proof=proof, long_card_judged_cells=judged)
 
+    # ---------------------------------------------------------------- 점검 9 — 큰 단위(--giant-unit)
+    def judge_giant_unit(self) -> None:
+        """홀로 창을 넘는 단위가 멈추지 않고 다 읽혔나(HWAXPortal docs/risk-200k W-D22) — 계획이 그 단위를 oversize 로 내지 않아 잡이
+        ctx_too_small 로 서지 않았고, 그 단위의 판정 · 카드 밖(또는 입력 결손) 호출 결과에 단위 쪽(meta.unit_paged)이 있고, 그 단위의 범위
+        안 칸이 다 닫혔고(검토함 · 거름), 그 칸들의 커버리지에 놓침이 없고 불변식(G10 포함)이 비며 '[누락 0 증명]' 이 놓침 0 이다. 에이전트
+        서버 로그에 '단위 쪽' 줄이 있다."""
+        g = self.seedinfo["giant_unit"]
+        key, uid, job_id = g["target_key"], g["unit_id"], self.main_job_id
+        rows = self.db.q("SELECT kind, result_gz FROM rr_review_calls WHERE run_id = ? AND unit_id = ? AND state = 'ok'"
+                         " AND result_gz IS NOT NULL", (job_id, uid))
+        paged: Counter = Counter()
+        unjudged = 0
+        for row in rows:
+            try:
+                meta = (json.loads(gzip.decompress(row["result_gz"])) or {}).get("meta") or {}
+            except (OSError, ValueError):
+                continue
+            if meta.get("unit_paged"):
+                paged[row["kind"]] += 1
+                unjudged += len(meta["unit_paged"].get("unjudged") or {})
+        cells = self.db.q("SELECT agent_key, state, extras_json FROM rr_review_cells WHERE target_key = ? AND unit_id = ?",
+                          (key, uid))
+        in_scope = [c for c in cells if c["agent_key"] in self.scope_main]
+        states = dict(Counter(c["state"] for c in in_scope))
+        missed = {c["agent_key"]: ((json.loads(c["extras_json"] or "{}") or {}).get("coverage") or {}).get("missed")
+                  for c in in_scope}
+        missed = {a: m for a, m in missed.items() if m}
+        cov = self.coverage(key).get("review", {})
+        invariants = list((cov.get("cells") or {}).get("invariants") or ())
+        proof = next((line for line in ((cov.get("quality") or {}).get("text") or "").split("\n")
+                      if line.startswith("[누락 0 증명]")), "")
+        log_lines = sum(p.read_text(encoding="utf-8", errors="replace").count("단위 쪽") for p in self.logs.glob("agent-*.log"))
+        job = self.db.job(job_id)
+        ok = (paged.get("verdict", 0) > 0 and paged.get("offcard", 0) + paged.get("noinput", 0) > 0 and bool(in_scope)
+              and set(states) <= {"reviewed", "na_irrelevant"} and not missed and not invariants and " + 놓침 0 " in proof
+              and log_lines > 0 and job["hold_code"] != "ctx_too_small")
+        self.check("9_giant_unit_paged", ok, ctx=self.args.ctx, unit=uid, chars=g["chars"], paged=dict(paged),
+                   unjudged=unjudged, states=states, missed=missed, invariants=invariants[:10], proof=proof,
+                   agent_log_unit_pages=log_lines, job_state=job["state"], hold_code=job["hold_code"])
+
     # ---------------------------------------------------------------- 점검 2·5·6 판정
     def judge_main(self) -> None:
         si, key, job_id, scope = self.seedinfo, self.targets["main"]["target_key"], self.main_job_id, self.scope_main
@@ -1287,6 +1350,8 @@ class Rehearsal:
             self.judge_main()
             if self.args.long_cards:
                 self.judge_long_cards()
+            if self.args.giant_unit:
+                self.judge_giant_unit()
             self.cancel_path()
             self.judge_wire(conv_before)
         except BaseException as exc:  # noqa: BLE001 — 무엇이 터져도 띄운 것을 내리고 증거를 남긴다
@@ -1332,9 +1397,13 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--ctx", type=int, default=CTX, help="가짜 LLM 의 창(토큰) — 20만이면 200000(HWAXPortal docs/risk-200k W5)")
     run.add_argument("--long-cards", action="store_true",
                      help="긴 카드(점검 30만 자 하나 · 배경 4.5만 자 넷)를 더하고 점검 8(조각 · 쪽 · 놓침 0)을 본다")
+    run.add_argument("--giant-unit", action="store_true",
+                     help="본 대상의 단위 하나에 창 글자 수의 9할만 한 근거 줄을 붙여 홀로 창을 넘는 단위를 만들고 점검 9(단위 쪽 · 놓침 0)를 "
+                          "본다(HWAXPortal docs/risk-200k W-D22)")
     seed = sub.add_parser("seed", help="(run 이 부른다) 임시 원장 씨앗")
     seed.add_argument("--data-dir", required=True)
     seed.add_argument("--out", required=True)
+    seed.add_argument("--giant-unit", type=int, default=0, help="본 대상 첫 단위의 얼린 근거에 붙일 긴 줄의 글자 수(0 이면 없음)")
     args = ap.parse_args(argv)
     return cmd_run(args) if args.cmd == "run" else cmd_seed(args)
 

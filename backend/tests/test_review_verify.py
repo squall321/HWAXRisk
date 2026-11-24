@@ -341,6 +341,23 @@ def test_an_engine_conflict_mark_survives_the_accounting_and_reads_back_from_the
     assert not rv.engine_conflict({"checks_json": "not json"}) and not rv.engine_conflict({})
 
 
+# ---------------------------------------------------------------- 단위 쪽(포털 docs/risk-200k W-D22)
+@pytest.mark.parametrize("kind", ["verdict", "noinput"])
+def test_unit_paged_results_are_accepted_whole_with_refs_inside_the_unit(kind):
+    """엔진이 홀로 창을 넘는 단위를 쪽으로 나눠 부르고 합친 결과(계약 예제 *_unit_paged)는 앱 회계에 보통 결과와 같다 — 카드마다 한
+    행이고 참조는 원래 단위의 참조라 Q8(그 단위에 실은 참조) 대조를 지난다. 버린 줄도 빠진 카드도 없다(앱은 고치지 않는다)."""
+    request, result = _load(f"req_{kind}_unit_paged.json"), _load(f"result_{kind}_unit_paged.json")
+    assert result["meta"]["unit_paged"]["n"] >= 2
+    out = _accept(result, request)
+    assert out["missing"] == [] and out["dropped"] == [], out["dropped"]
+    refs = _unit_refs(request)
+    if kind == "verdict":
+        assert sorted(r["alias"] for r in out["rows"]) == sorted(c["alias"] for c in request["cards"])
+    cited = [r for r in result["rows"] if r.get("refs")]
+    assert cited and all(set(r["refs"]) <= refs for r in cited), "합친 참조가 그 단위 밖이다"
+    assert all(r["refs_ok"] == 1 for r in out["rows"] if r.get("refs_ok") is not None)
+
+
 # ---------------------------------------------------------------- 입력 결손 호출(재설계 M3 C3-3)
 def test_noinput_rows_are_accepted_whole_from_the_engine_example():
     """엔진 계약 예제(req_noinput · result_noinput_ok) — q1 둘(영향 있음 · 카드 인용이 앱 재대조도 지난다) · q2 둘(카드를 댄 것과
