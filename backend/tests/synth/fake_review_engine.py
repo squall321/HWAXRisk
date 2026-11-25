@@ -143,8 +143,9 @@ RUN_SHAPE: dict[str, frozenset[str]] = {
                    "summary", "llm", "consent_external"}) | IDENT_FIELDS,
     "expert": frozenset({"key", "name", "domain", "role"}),
     "digest": frozenset({"alias", "type", "title", "record_id", "card_id"}),
+    # page — 엔진 안쪽 칸(단위 쪽, 포털 docs/risk-200k W-D22). 엔진이 홀로 창을 넘는 단위를 쪽으로 나눌 때 쪽 단위에 달고 앱은 보내지 않는다.
     "unit": frozenset({"unit_id", "kind", "title", "summary", "notes", "lines", "context", "evidence", "missing",
-                       "unit_hash", "summary_sha", "evidence_sha", "evidence_status", "input_gaps"}),
+                       "unit_hash", "summary_sha", "evidence_sha", "evidence_status", "input_gaps", "page"}),
     "unit.lines": frozenset({"ref", "text", "owner_unit"}),
     "unit.context": frozenset({"ref", "text", "owner_unit"}),
     "unit.evidence": frozenset({"ref", "text", "owner_unit"}),
