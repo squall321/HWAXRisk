@@ -36,7 +36,7 @@ export const MINT_BODY = {
 /** 포털이 double-submit 으로 요구하는 CSRF 쿠키(포털 `auth/cookies.py` CSRF_COOKIE). JS 가 읽을 수 있다. */
 const CSRF_COOKIE = "hwax_csrf";
 
-function csrfToken(): string | null {
+export function csrfToken(): string | null {
   // 쿠키 이름은 정확히 일치해야 한다 — `hwax_csrf_other` 같은 접두 일치를 잡지 않는다.
   for (const part of document.cookie.split(";")) {
     const eq = part.indexOf("=");

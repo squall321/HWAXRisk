@@ -8,11 +8,13 @@ import { ReviewErrorBanner } from "./ReviewErrorBanner";
 import { SectionCard } from "./SectionCard";
 import { EmptyBlock } from "./StateBlocks";
 import { LockNote } from "./LockNote";
+import { RaPostCard } from "./RaPostCard";
 import { Banner, Button, Mono } from "../ui/primitives";
 import { LIVE_STATES } from "../lib/reviewView";
 import { narrativeNote, triggerLabel } from "../lib/reportView";
 import { fmtEpoch } from "../format";
 import { writeAccess } from "../lib/access";
+import { postableDraft, type HeldRa } from "../api/raPost";
 import type { ChainStage, ProjectRole, ReportAssembled, SynthJobCreated, SynthPart } from "../types";
 
 const PARTS: ReadonlyArray<{ part: SynthPart; label: string }> = [
@@ -45,6 +47,10 @@ export function SynthReport({
   const [error, setError] = useState<unknown>(null);
   const [assembled, setAssembled] = useState<ReportAssembled | null>(null);
   const [synth, setSynth] = useState<SynthJobCreated | null>(null);
+  // 받은 쪽의 머리에 실린 RA 초안 기록(문이 켜진 박스만) — 쪽을 넘겨도 「시스템 공간에 올리기」 카드가 그 자리에 남게 쪽 밖에 둔다. 어느 대상의
+  // 기록인지 함께 쥔다 — 다른 대상으로 옮긴 뒤 그 대상의 판을 못 받았을 때 앞 대상의 초안을 올리지 않게.
+  const [ra, setRa] = useState<HeldRa | null>(null);
+  const draftId = postableDraft(ra, targetKey);
   const synthLive = stage !== null && stage.mode === "synth" && LIVE_STATES.has(stage.state);
 
   async function assemble() {
@@ -133,12 +139,20 @@ export function SynthReport({
           ) : null}
         </Banner>
       ) : null}
+      {draftId !== null ? <RaPostCard key={draftId} reportId={draftId} /> : null}
       <ReportPager
         key={`${targetKey}#${nonce}`}
         idPrefix="synth-report"
         loadKey={`${targetKey}#${nonce}`}
         parts={PARTS}
-        load={(query, signal) => riskApi.getReport(targetKey, query, { signal })}
+        load={(query, signal) =>
+          // 실패(끊김 · 쪽 넘김 중 끊은 요청)에는 앞 값을 둔다 — 지우면 카드가 내려갔다 다시 서며 확인 · 게시 결과를 잃는다. 새 판(409 · 다시 내기)은
+          // 1쪽을 다시 받아 그 판의 값으로 덮는다.
+          riskApi.getReport(targetKey, query, { signal }).then((data) => {
+            setRa({ targetKey, ra: data.ra });
+            return data;
+          })
+        }
         absent={(err) =>
           isAbsent(err, "report_absent") ? (
             <EmptyBlock

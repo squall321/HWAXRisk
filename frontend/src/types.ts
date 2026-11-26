@@ -1919,6 +1919,24 @@ export type SynthReportPage = {
   page_no: number;
   next_page?: number;
   page: ReportPage;
+  /** 그 판을 RA 초안으로 보낸 기록 — RA 초안의 문이 켜진 박스에서만 칸이 있고(꺼진 박스의 답에는 칸이 없다) 보낸 적 없으면 null. */
+  ra?: SynthReportRa | null;
+};
+
+/** 종합 보고서 판의 RA 초안 기록(report_ra.view — 원장 rr_reports.ra_*). 초안은 `by` 의 RA 개인 공간에 있다. */
+export type SynthReportRa = {
+  /** null(보낸 적 없다 — 직전 시도가 거절됐으면 error 가 있다) · sending · partial(초안은 섰고 쪽이 남았다) · sent(다 실렸다). */
+  state: "sending" | "partial" | "sent" | null;
+  /** RA 초안 번호 — 포털 게시 창구의 report_id. */
+  report_id: number | null;
+  url: string | null;
+  pages_sent: number | null;
+  pages_total: number | null;
+  /** 쓴 템플릿 '<id>@<판>'. */
+  template: string | null;
+  by: string | null;
+  at: number | null;
+  error: string | null;
 };
 
 /** `POST /targets/{key}/report {refresh_summaries:false}` — 코드 조립 판(같은 내용이면 created false 로 그 판). */
