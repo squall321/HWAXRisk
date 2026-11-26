@@ -56,6 +56,8 @@
     "src/components/HumanFindingForm.tsx",
     "src/components/ClosureCard.tsx",
     "src/components/SynthReport.tsx",
+    "src/api/raPost.ts",
+    "src/components/RaPostCard.tsx",
     "src/components/CellGrid.tsx",
     "src/components/SameAsResolver.tsx"
   ]

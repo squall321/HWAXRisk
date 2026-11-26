@@ -1149,3 +1149,13 @@ B25 가 남긴 작은 것 하나(2026-10-31, context-notes BL-2) — 캡처가 �
       창구를 가림 면제에 넣을지(`docs/ra-report-draft.md` 5절). 두 창구를 개인 토큰의 시야에서 숨길지도 같은 자리의 물음이다(7절)
 - [ ] (포털 세션) 게이트웨이 · HE팀 운영자 정의에 두 창구(쓰기 — 켠 박스에서만 뜬다)를 어떻게 둘지 · 포털 문서의
       `rr_reports.ra_*` 판 번호(v9)
+
+## 2026-11-26 — 종합 보고서 RA 초안을 시스템 공간에 올리는 단추(화면, 가지 `wt1126/ra-post`)
+
+> 포털 `docs/ra-delib-standard/risk-frontend-request.md` 의 화면 몫이다. 결정과 까닭은 context-notes 'RP-1 ~ RP-5'.
+
+- [x] 「시스템 공간에 올리기」 카드 — 종합 보고서 화면에서 다 실린(sent) RA 초안이 있을 때만, 게시판은 처음 그릴 때 한 번(탭에 한 번) 묻고
+      null 이면 그리지 않는다 · 미리보기 → 확인 → 게시 · 이미 게시 · 못 올림 · 오류 detail 그대로(`api/raPost.ts` · `components/RaPostCard.tsx`)
+- [ ] (화면 세션) 이 카드는 RA 초안이 선 뒤에만 뜬다 — 초안을 만드는 단추(`docs/ra-report-draft-frontend-request.md`, 위 11-21 절의 화면 줄)가
+      아직 없어 지금은 화면에서 초안을 만들 길이 없다(RP-1)
+- [ ] (cae00 · 사람) 실제 포털 · RA 로 한 번 눌러 보기 — 박스 파일 `board` · RA 시스템 공간 등록 뒤(포털 `docs/ra-delib-standard/server-setup.md`)
