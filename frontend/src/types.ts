@@ -392,7 +392,8 @@ export type ProjectPurged = {
     by: string;
     reason: string;
     layers: JsonObject;
-    remaining: Array<{ layer: string; reason: string; detail: string }>;
+    /** 지우지 못하고 남은 것 — `ra_report_drafts` 줄(종합 보고서의 RA 초안 — 있을 때만)은 초안 번호 · 만든 사람(drafts)이 함께 온다. */
+    remaining: Array<{ layer: string; reason: string; detail: string; drafts?: Array<{ report_id: number; by: string | null }> }>;
   };
 };
 

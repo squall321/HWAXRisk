@@ -60,6 +60,8 @@ export const ACTION_LABEL: Record<string, string> = {
   "vocab.edit": "어휘 고침",
   "ra.retract": "RA 거두기",
   "ra.remark": "RA 다시 표기",
+  // 종합 보고서 → RA 초안(docs/ra-report-draft.md) — 포털이 RA 에 쓴 결과를 적을 때 실린 쪽이 늘었으면 한 줄이다.
+  "report.ra_draft": "종합 보고서를 RA 초안으로",
   // 관리자 접근 감사(사용자 결정 11-01) — 관리자 우회로만 지난 읽기 문 · 쓰기 문은 관리자 · 과제 · 날(KST)마다 한 줄씩이다.
   "admin.read": "관리자 열람",
   "admin.write": "관리자 쓰기",
@@ -131,6 +133,15 @@ export function auditChange(entry: Pick<AuditEntry, "action" | "before" | "after
     // 접근 줄은 바뀐 것이 없다 — 그 줄이 맡은 한국 날만 보인다(그날 첫 열람 · 첫 쓰기 문에만 한 줄이 선다). 쓰기의 내용은 그 쓰기의 행에 있다.
     const day = fields(entry.after)?.day;
     if (typeof day === "string") return `${day}(KST) 하루 한 줄`;
+  }
+  if (entry.action === "report.ra_draft") {
+    // 앞이 없다 — 뒤의 판 · 초안 번호 · 실린 쪽 수 · 상태만 잇는다(backend routes.report_ra_record).
+    const a = fields(entry.after);
+    if (a && typeof a.ra_report_id === "number") {
+      const version = typeof a.version === "number" ? `v${a.version} · ` : "";
+      const pages = `${fmtCell(a.pages_sent)}/${fmtCell(a.pages_total)}쪽`;
+      return `${version}RA 초안 #${a.ra_report_id} · ${pages} · ${typeof a.state === "string" ? a.state : "-"}`;
+    }
   }
   const side = CHANGE_SIDE[entry.action];
   const before = side ? side(entry.before) : null;

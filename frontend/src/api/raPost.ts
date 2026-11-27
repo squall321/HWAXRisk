@@ -15,11 +15,18 @@ export type PostResult = { board: string; name: string; mounted: boolean; alread
 
 /**
  * 포털 창구를 부른다 — 쿠키를 싣고 POST 에는 CSRF 머리를 싣는다. 401 이면 포털 `/auth/refresh` 를 한 번 부르고 다시 보낸다(포털 화면 apiFetch 와
- * 같은 규칙 — 포털 세션은 15분이라 앱에 오래 머문 사람은 만료된 세션 쿠키를 들고 있다).
+ * 같은 규칙 — 포털 세션은 15분이라 앱에 오래 머문 사람은 만료된 세션 쿠키를 들고 있다). body 를 주면 JSON 으로 싣는다(RA 초안 보내기 — raDraft.ts 가
+ * 같이 쓴다).
  */
-async function portalFetch(path: string, method: "GET" | "POST", retry = true): Promise<Response> {
+export async function portalFetch(path: string, method: "GET" | "POST", body?: unknown, retry = true): Promise<Response> {
   const csrf = csrfToken();
-  const res = await fetch(path, { method, credentials: "include", headers: method === "POST" && csrf ? { "X-CSRF-Token": csrf } : {} });
+  const headers: Record<string, string> = method === "POST" && csrf ? { "X-CSRF-Token": csrf } : {};
+  const init: RequestInit = { method, credentials: "include", headers };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, init);
   if (res.status === 401 && retry) {
     const again = csrfToken();
     const refreshed = await fetch("/auth/refresh", {
@@ -30,7 +37,7 @@ async function portalFetch(path: string, method: "GET" | "POST", retry = true): 
       (r) => r.ok,
       () => false,
     );
-    if (refreshed) return portalFetch(path, method, false);
+    if (refreshed) return portalFetch(path, method, body, false);
   }
   return res;
 }
@@ -51,8 +58,11 @@ export function knownPostBoard(): Promise<string | null> {
   return boardOnce;
 }
 
-/** 받은 판 머리의 RA 초안 기록과 그것이 어느 대상의 것인지(종합 보고서 화면이 쪽 밖에 쥔다). */
-export type HeldRa = { targetKey: string; ra: SynthReportRa | null | undefined };
+/**
+ * 받은 판 머리의 RA 초안 기록과 그것이 어느 대상 · 어느 판의 것인지(종합 보고서 화면이 쪽 밖에 쥔다). ra 가 undefined 면 답에 칸이 없었다 — 문이
+ * 꺼진 박스다. version 은 「RA 초안으로 보내기」 가 싣는 판이다(화면이 보고 있는 판).
+ */
+export type HeldRa = { targetKey: string; version: number; ra: SynthReportRa | null | undefined };
 
 /**
  * 시스템 공간에 올릴 수 있는 RA 초안 번호 — 지금 대상의 기록이고 다 실린(sent) 초안만. 문이 꺼진 박스(칸 없음) · 보낸 적 없음 · 덜 실림 ·

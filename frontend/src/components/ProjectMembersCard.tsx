@@ -257,6 +257,13 @@ function TransferCard({ projectId }: { projectId: string }) {
   );
 }
 
+type PurgeRemaining = ProjectPurged["purge_report"]["remaining"][number];
+
+/** 남은 줄의 RA 초안(`ra_report_drafts` — 번호 · 만든 사람). 초안이 없는 줄이면 null. */
+export function remainingDrafts(r: PurgeRemaining): string | null {
+  return r.drafts?.length ? r.drafts.map((d) => `RA 초안 #${d.report_id} · ${d.by ?? "(모름)"}`).join(", ") : null;
+}
+
 /** 과제 폐기 — 행을 지우지 않고 원문 열을 비우는 표기다(plan §5.2.6). 과제 코드를 다시 적어야 보낸다. */
 function PurgeCard({ projectId, projectCode }: { projectId: string; projectCode: string }) {
   const [code, setCode] = useState("");
@@ -297,6 +304,7 @@ function PurgeCard({ projectId, projectCode }: { projectId: string; projectCode:
             {done.purge_report.remaining.map((r) => (
               <li key={r.layer}>
                 <code>{r.layer}</code> {r.reason} — {r.detail}
+                {remainingDrafts(r) ? <span className="block text-muted-foreground">{remainingDrafts(r)}</span> : null}
               </li>
             ))}
           </ul>

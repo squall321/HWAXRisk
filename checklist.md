@@ -1142,7 +1142,8 @@ B25 가 남긴 작은 것 하나(2026-10-31, context-notes BL-2) — 캡처가 �
 - [ ] (cae00 · 사람) RA 온톨로지 미리보기를 돌려 `axes` 를 본다(관리자 토큰으로 만드는 일은 승인 전) — `docs/ra-ontology-bootstrap.md`
 - [ ] (cae00 · 사람) RA 초안 문 켜기 — 템플릿 확인 · 게이트웨이 위임 확인 · `tools/list` 확인(`docs/ra-report-draft.md` 8절). 이 앱 먼저 ·
       포털 다음으로 받는다
-- [ ] (화면 세션) RA 초안 단추 · 상태 줄 · 이력 이름표 `report.ra_draft` — `docs/ra-report-draft-frontend-request.md`
+- [x] (화면 세션) RA 초안 단추 · 상태 줄 · 이력 이름표 `report.ra_draft` — `docs/ra-report-draft-frontend-request.md`(11-27 가지
+      `wt1127/ra-draft` — 아래 11-27 절 · context-notes DR-1 ~ DR-16)
 - [ ] (엔진 세션) 좌석의 RA 온톨로지 읽기가 주는 보고서 목록(`get_object` 의 `reports` · `type='report'`)에 같은 과제의 보고서 제목이 실리는지
       확인 — 종합 보고서 초안과 패널 심의 초안이 같은 처지다(`docs/ra-report-draft.md` 6절). 이 리포에서 고치지 않았다
 - [ ] (결정 대기 · 게이트웨이 세션) 재료가 게이트웨이를 지나며 메일 · 계정 꼴이 가려진 채 RA 초안에 실린다(`[가림:메일]`) — 그대로 둘지, 두
@@ -1156,6 +1157,18 @@ B25 가 남긴 작은 것 하나(2026-10-31, context-notes BL-2) — 캡처가 �
 
 - [x] 「시스템 공간에 올리기」 카드 — 종합 보고서 화면에서 다 실린(sent) RA 초안이 있을 때만, 게시판은 처음 그릴 때 한 번(탭에 한 번) 묻고
       null 이면 그리지 않는다 · 미리보기 → 확인 → 게시 · 이미 게시 · 못 올림 · 오류 detail 그대로(`api/raPost.ts` · `components/RaPostCard.tsx`)
-- [ ] (화면 세션) 이 카드는 RA 초안이 선 뒤에만 뜬다 — 초안을 만드는 단추(`docs/ra-report-draft-frontend-request.md`, 위 11-21 절의 화면 줄)가
-      아직 없어 지금은 화면에서 초안을 만들 길이 없다(RP-1)
+- [x] (화면 세션) 이 카드는 RA 초안이 선 뒤에만 뜬다 — 초안을 만드는 단추(`docs/ra-report-draft-frontend-request.md`, 위 11-21 절의 화면 줄)가
+      아직 없어 지금은 화면에서 초안을 만들 길이 없다(RP-1) — 11-27 단추를 지었다(가지 `wt1127/ra-draft`). 다 실리면 보고서를 다시 읽어 이 카드가
+      저절로 선다(DR-7)
 - [ ] (cae00 · 사람) 실제 포털 · RA 로 한 번 눌러 보기 — 박스 파일 `board` · RA 시스템 공간 등록 뒤(포털 `docs/ra-delib-standard/server-setup.md`)
+
+## 2026-11-27 — 종합 보고서 「RA 초안으로 보내기」 단추 · 상태 줄(화면, 가지 `wt1127/ra-draft`)
+
+> `docs/ra-report-draft-frontend-request.md`(청할 것 1 ~ 7)의 화면 몫이다(사용자 결정 11-27). 결정과 까닭은 context-notes 'DR-1 ~ DR-16'.
+
+- [x] 보일지 말지(판 답의 `ra` 칸 유무) · 편집자 이상의 단추 · 포털 `POST /agent/risk-report/ra-draft {target_key, version}`(raPost.ts 의
+      `portalFetch` 하나 — 쿠키 · CSRF · 401 갱신 한 번) · 도는 동안 잠금과 5초마다 쪽 진행 · 오류 낱말별 글 · 상태 줄(sent · partial ·
+      sending · 거절 까닭) · orphan 한 번 · 끝나면 보고서를 다시 읽기(`api/raDraft.ts` · `components/RaDraftCard.tsx` · `SynthReport.tsx`)
+- [x] 이력 탭 이름표 `report.ra_draft` — `LABEL_PENDING` 에서 그 줄을 뺐다 · 폐기 보고서 `ra_report_drafts` 줄의 초안 번호 · 만든 사람
+- [ ] (cae00 · 사람) 실제 포털 · RA 로 한 번 — 위 11-21 절의 「RA 초안 문 켜기」 뒤 조직 공개 과제의 대상에서 누른다(진행 · 상태 줄 · 다시 눌러
+      `already` · 「시스템 공간에 올리기」 카드가 서는지). dev 에는 RA 가 없어 가짜 fetch 하네스로만 봤다(DR-15)

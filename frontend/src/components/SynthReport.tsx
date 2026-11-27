@@ -1,5 +1,5 @@
-// 종합 보고서 — part 탭(본문 · 영역 · 메커니즘 · 부록) · 쪽 넘김 · 판 대조, 머리(제목 · 계기 · 시각 · 서술 정도), '다시 내기'(코드 조립 판) · '요약부터 다시'(종합 잡)(포털 m3-frontend-request 5절)
-import { useState } from "react";
+// 종합 보고서 — part 탭(본문 · 영역 · 메커니즘 · 부록) · 쪽 넘김 · 판 대조, 머리(제목 · 계기 · 시각 · 서술 정도), '다시 내기'(코드 조립 판) · '요약부터 다시'(종합 잡) · RA 초안(포털 m3-frontend-request 5절 · docs/ra-report-draft-frontend-request.md)
+import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { riskApi } from "../api/risk.api";
 import { KeyValueTable } from "./DataTable";
@@ -9,12 +9,15 @@ import { SectionCard } from "./SectionCard";
 import { EmptyBlock } from "./StateBlocks";
 import { LockNote } from "./LockNote";
 import { RaPostCard } from "./RaPostCard";
+import { RaDraftCard } from "./RaDraftCard";
 import { Banner, Button, Mono } from "../ui/primitives";
 import { LIVE_STATES } from "../lib/reviewView";
 import { narrativeNote, triggerLabel } from "../lib/reportView";
 import { fmtEpoch } from "../format";
 import { writeAccess } from "../lib/access";
+import { useAsync } from "../hooks/useAsync";
 import { postableDraft, type HeldRa } from "../api/raPost";
+import { draftDoor } from "../api/raDraft";
 import type { ChainStage, ProjectRole, ReportAssembled, SynthJobCreated, SynthPart } from "../types";
 
 const PARTS: ReadonlyArray<{ part: SynthPart; label: string }> = [
@@ -51,6 +54,23 @@ export function SynthReport({
   // 기록인지 함께 쥔다 — 다른 대상으로 옮긴 뒤 그 대상의 판을 못 받았을 때 앞 대상의 초안을 올리지 않게.
   const [ra, setRa] = useState<HeldRa | null>(null);
   const draftId = postableDraft(ra, targetKey);
+  // RA 초안의 문 — 판 답에 `ra` 칸이 있으면(null 이어도) 켜진 박스다. 꺼진 박스에서는 아무것도 그리지 않고 `/me` 도 묻지 않는다.
+  const door = draftDoor(ra, targetKey);
+  const me = useAsync((signal) => riskApi.getMe({ signal }), [], door !== null);
+  // 초안 보내기가 「새 판이 섰다」 로 멈춰 보고서를 새 판으로 다시 읽었다 — 판마다 카드를 새로 세우므로 그 까닭은 카드 밖에 둔다(어느 대상의
+  // 것인지 함께 쥐고, 다시 누르면 지운다).
+  const [moved, setMoved] = useState<{ targetKey: string; text: string } | null>(null);
+  const movedNote = moved !== null && moved.targetKey === targetKey ? moved.text : null;
+  /** 그 판의 1쪽을 다시 읽어 `ra` 만 고친다 — 보내는 동안의 진행 · 끝난 뒤의 상태 줄. 판이 바뀌었으면(409) · 끊기면 앞 값을 둔다. */
+  const rereadRa = useCallback(
+    (version: number) => {
+      riskApi.getReport(targetKey, { part: "summary", page: 1, version }).then(
+        (data) => setRa({ targetKey, version: data.version, ra: data.ra }),
+        () => undefined,
+      );
+    },
+    [targetKey],
+  );
   const synthLive = stage !== null && stage.mode === "synth" && LIVE_STATES.has(stage.state);
 
   async function assemble() {
@@ -139,6 +159,25 @@ export function SynthReport({
           ) : null}
         </Banner>
       ) : null}
+      {movedNote ? (
+        <Banner tone="warn" live="status" title={movedNote} detail="보고서를 새 판으로 다시 읽었습니다 — 새 판을 본 뒤 다시 보내세요." />
+      ) : null}
+      {door !== null ? (
+        <RaDraftCard
+          key={`${targetKey}#v${door.version}`}
+          targetKey={targetKey}
+          version={door.version}
+          ra={door.ra}
+          canEdit={access.allowed}
+          me={me.data?.email ?? null}
+          reread={() => rereadRa(door.version)}
+          onSend={() => setMoved(null)}
+          moved={(detail) => {
+            setMoved({ targetKey, text: detail });
+            setNonce((n) => n + 1);
+          }}
+        />
+      ) : null}
       {draftId !== null ? <RaPostCard key={draftId} reportId={draftId} /> : null}
       <ReportPager
         key={`${targetKey}#${nonce}`}
@@ -149,7 +188,7 @@ export function SynthReport({
           // 실패(끊김 · 쪽 넘김 중 끊은 요청)에는 앞 값을 둔다 — 지우면 카드가 내려갔다 다시 서며 확인 · 게시 결과를 잃는다. 새 판(409 · 다시 내기)은
           // 1쪽을 다시 받아 그 판의 값으로 덮는다.
           riskApi.getReport(targetKey, query, { signal }).then((data) => {
-            setRa({ targetKey, ra: data.ra });
+            setRa({ targetKey, version: data.version, ra: data.ra });
             return data;
           })
         }
