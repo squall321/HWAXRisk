@@ -28,6 +28,8 @@ ALLOWED_SKIPS: tuple[tuple[str, str, str], ...] = (
      " 하위 프로세스가 포털 밖 모듈의 ModuleNotFoundError 일 때만 이 사유로 건너뛴다 — 이름이 없다·포털 안 모듈이 없다·"
      "검증 중 예외는 건너뛰지 않고 붉다(R-FLOOR-2)"),
     ("tests/rr/test_no_internal_ips.py", "git 체크아웃이 아니다", "git archive·SIF 사본에는 추적 목록이 없다"),
+    ("tests/test_mcp_contract.py", "HWAXMcpGateway",
+     "게이트웨이 리포는 형제 셋에 들지 않는다 — 곁에 없으면 읽기 목록 · 닫기 목록과의 표지 대조만 건너뛴다(HWAXPortal docs/mcp-modernize M2)"),
 )
 # 형제 리포가 없을 때만 건너뛰는 자리 — 형제가 곁에 있는데 건너뛰면 허용 목록 밖이라 붉다.
 SIBLING_ONLY: tuple[str, ...] = ("tests/test_parity.py", "tests/test_atoms.py", "tests/test_wiring_regressions.py",

@@ -171,6 +171,23 @@ def test_등록부_상태_거름의_허용값은_원장의_CHECK_와_같다(risk
     assert values and not absent, (absent, desc)
 
 
+# 스키마에만 싣는 안내 칸(HWAXPortal docs/mcp-modernize M2 — 허용값 enum · 숫자 경계 · 객체 항목 꼴). 검사는 앱이 하므로 인자 계약이 아니다 — 고정본과
+# 견줄 때 양쪽에서 뗀다. 맨 위 칸의 형 · 기본값 · anyOf · 필수와 매개변수 순서는 그대로 견준다(항목 꼴의 items 는 맨 위 형이 array 일 때 그 형 그대로다).
+_SCHEMA_DOC_KEYS = frozenset(("description", "enum", "minimum", "maximum", "properties", "required", "examples"))
+
+
+def _strip_doc(prop: dict) -> dict:
+    out = {k: v for k, v in prop.items() if k not in _SCHEMA_DOC_KEYS}
+    items = out.get("items")
+    if isinstance(items, dict):
+        # 객체 목록 · 글 목록의 항목 꼴 — 형(type)만 남긴다(항목 꼴은 안내다). 선택 인자의 맨 위 items 는 anyOf 와 겹친 안내라 뗀다.
+        if "anyOf" in out or "type" not in out:
+            out.pop("items")
+        else:
+            out["items"] = {k: v for k, v in items.items() if k in ("type",) or (k == "additionalProperties" and v is True)}
+    return out
+
+
 def _contract_now() -> dict[str, dict]:
     out = {}
     for tool in asyncio.run(srv.mcp.list_tools()):
@@ -178,16 +195,17 @@ def _contract_now() -> dict[str, dict]:
         out[tool.name] = {
             "params": [[p.name, p.kind.name] for p in inspect.signature(getattr(srv, tool.name)).parameters.values()],
             "required": sorted(tool.inputSchema.get("required") or []),
-            "properties": {name: {k: v for k, v in prop.items() if k != "description"} for name, prop in props.items()},
+            "properties": {name: _strip_doc(prop) for name, prop in props.items()},
         }
     return out
 
 
 def test_설명을_달아도_인자_계약은_고정본_그대로다():
-    """설명은 스키마의 글만 더한다 — 필수 · 기본값 · 형 · 매개변수 순서와 종류(키워드 전용 포함)가 움직이면 기존 호출이 깨진다.
+    """설명 · 허용값 · 경계 · 항목 꼴은 스키마의 안내만 더한다 — 필수 · 기본값 · 형 · 매개변수 순서와 종류(키워드 전용 포함)가 움직이면 기존 호출이 깨진다.
 
     인자를 일부러 바꿨다면 실패 글의 JSON(지금 값 — null 은 그 도구가 사라졌다는 뜻)을 고정본의 그 도구 자리에 옮긴다."""
-    want = json.loads(CONTRACT.read_text(encoding="utf-8"))["tools"]
+    want = {name: {**row, "properties": {k: _strip_doc(v) for k, v in row["properties"].items()}}
+            for name, row in json.loads(CONTRACT.read_text(encoding="utf-8"))["tools"].items()}
     got = _contract_now()
     changed = {name: got.get(name) for name in dict.fromkeys([*want, *got]) if got.get(name) != want.get(name)}
     assert list(got) == list(want) and not changed, json.dumps(changed, ensure_ascii=False)
