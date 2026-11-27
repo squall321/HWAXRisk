@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import typing
 from collections import Counter
 from collections.abc import Callable, Sequence
 from typing import Annotated, Any
@@ -9,11 +10,12 @@ from typing import Annotated, Any
 import anyio
 import pydantic_core
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 from pydantic import Field, StrictBool
 from mcp.server.transport_security import TransportSecuritySettings
 
 from app import (brief, common, config, entry, expert_report, issues, planner, registry, review_cells, review_runner, routes, runner,
-                 sp_subject, synth, taxonomy)
+                 sp_subject, synth, taxonomy, units)
 from app import board_transform as board_transform_module
 from app import ledger as ledger_module
 from app import ledger_numbers as ledger_numbers_module
@@ -151,6 +153,40 @@ async def _entry(fn, **kwargs: Any) -> dict:
 def _max_len(model: Any, field: str) -> int:
     """REST 본문 모델이 그 칸에 건 글자 상한(`Field(max_length=…)`) — 인자 설명에 수를 손으로 옮겨 적지 않는다."""
     return next(m.max_length for m in model.model_fields[field].metadata if getattr(m, "max_length", None) is not None)
+
+
+def _literal(model: Any, field: str) -> tuple[str, ...]:
+    """REST 본문 모델의 Literal 칸이 받는 값(꼭 그 값만 받는다)."""
+    return tuple(a for a in typing.get_args(model.model_fields[field].annotation) if isinstance(a, str))
+
+
+# 읽기 · 쓰기 표지(HWAXPortal docs/mcp-modernize contract C6) — 도구마다 본체가 실제로 쓰는 것을 코드로 보고 정했다(tests/test_mcp_contract.py 가
+# 고정한다). 읽기는 원장 · 잡 · 파일을 바꾸지 않는 도구다 — 범위 밖 거절 셈(rr_metrics) · 관리자 열람 감사 · 내보내기 기록(rr_ledger_exports — 누가
+# 어느 판을 냈나)은 읽은 사실의 기록이라 읽기로 본다. 패널 브리프(risk_get_brief)는 이름과 달리 브리프 동결 · 패널 품질을 원장에 적어 쓰기다.
+# 바깥(openWorldHint)은 게이트웨이 너머 ODB 허브 · StepForge · DynaForge · SP 풀이 · 심의 엔진을 부르거나 그 일을 띄우는 도구다.
+# destructiveHint 는 있던 값을 덮거나 떼거나 되돌릴 수 없게 끝내는 쓰기다(취소 · 다시 저장 · 갈아 쓰기 · 떼기). idempotentHint 는 같은 인자로
+# 거듭 불러도 더 바뀌는 것이 없는가다(같은 행을 돌려주는 쓰기 — 설명의 '같은 호출은 한 행').
+def _ann(*, read: bool, destructive: bool = False, idempotent: bool = True, world: bool = False) -> ToolAnnotations:
+    return ToolAnnotations(readOnlyHint=read, destructiveHint=destructive, idempotentHint=idempotent, openWorldHint=world)
+
+
+_READ = _ann(read=True)
+_READ_WORLD = _ann(read=True, world=True)
+
+
+def _enum(values: Sequence[Any], *, optional: bool = False) -> dict:
+    """허용값을 인자 스키마(enum)에만 싣는다(contract C3) — 검사는 종전대로 REST 와 같은 함수가 한다. 밖의 값은 앱의 422 · detail.allowed 그대로다
+    (FastMCP 의 칸 검증 글로 바꾸지 않는다 — _CONCURRENCY_RANGE 와 같은 까닭). 코드가 꼭 그 값만 받는 칸에만 단다 — 대소문자를 맞추거나 모르는 값을
+    버리는 칸(side · round · modifiers · 등록부 거름)에는 달지 않는다(지금 받는 값을 클라이언트가 막게 된다). 선택 인자는 null 도 싣는다."""
+    vals = list(values)
+    return {"enum": [*vals, None] if optional else vals}
+
+
+def _items(*, typed: bool = True, **props: dict) -> dict:
+    """객체 목록 인자의 항목 꼴(contract C5) — 스키마에만 싣고 검사는 앱이 한다(모르는 칸도 종전대로 받는다 — additionalProperties). 형이 `list` 뿐인
+    인자(항목 형을 적지 않았다)는 typed=False — 항목 형을 새로 세우지 않고 칸 꼴만 싣는다."""
+    head = {"type": "object", "additionalProperties": True} if typed else {}
+    return {"items": {**head, "properties": props}}
 
 
 # 인자 설명(inputSchema 의 description) — 클라이언트 LLM 은 도구 설명과 함께 인자마다 이 글을 본다(게이트웨이 인자 설명 점수판, 포털
@@ -396,10 +432,60 @@ _A_ITEM_POINT = "항목 위치의 MCAD 점 {x, y, z, unit} — 길이는 mm 이�
 _A_FIND_LIMIT = (f"한 번에 줄 과제 수 — 1~{routes.SUBJECT_LIMIT_MAX} 사이로 죄고(기본 {routes.SUBJECT_LIMIT_DEFAULT}), MCP 결과 상한"
                  f"({MCP_RESULT_CHARS:,}자)을 넘으면 더 줄인다(남은 것은 next_offset).")
 
+# 인자 스키마의 허용값 · 항목 꼴(contract C3 · C4 · C5) — 값은 검사하는 코드의 상수에서 읽고, 상수가 없는 셋(엔진 표기 · 대상 종류 · same-as 결정)은
+# 검사하는 줄과 같은 값을 여기 둔다(tests/test_mcp_contract.py 가 그 줄과 맞춘다). 스키마에만 싣는다 — 검사 · 거절 글은 앱 그대로다.
+_ENGINES: tuple[str, ...] = ("mcp", "web")                      # routes.complete_panel 의 engine 검사
+_TARGET_KINDS: tuple[str, ...] = ("diff", "snap")               # routes.create_target 의 kind 검사
+_SAMEAS_DECISIONS: tuple[str, ...] = ("confirm", "reject")      # entry.decide_sameas 의 decision 검사
+_MECHANISM_VALUES: tuple[str, ...] = (routes.HUMAN_UNCLASSIFIED, *taxonomy.mechanism_majors(),
+                                      *(str(row["code"]) for row in taxonomy.load_taxonomy()["axes"]["mechanism"]))
+_X_PAGE = {"minimum": 1}                                        # 쪽은 1부터 — 범위 밖은 앱의 422(pages_total 은 detail)
+_X_ADH_SCOPE = {"properties": {
+    "team": {"type": "string", "description": "AIDataHub 팀 — 사용자가 확인한 값 그대로 적는다."},
+    "group": {"type": "string", "description": "AIDataHub 그룹 — 사용자가 확인한 값 그대로 적는다."}}}
+_X_SOURCE_REF = {"properties": {
+    "stepforge_project_id": {"type": "string", "description": "kind=mcad 의 필수 — StepForge 과제 id."},
+    "detect_job_id": {"type": "string", "description": "kind=mcad 선택 — StepForge 계면 검출 잡 id(주면 간섭 · 간극까지 읽는다)."},
+    "session_id": {"type": "string", "description": "kind=dyna 의 필수 — DynaForge 세션 id(본인 세션)."},
+    "file_id": {"type": "string", "description": "kind=dyna 의 필수 — 그 세션의 덱 파일 id."},
+    "report_ids": {"type": "array", "description": "kind=dyna_result — DynaForge 결과 리포트 id 목록(캡처의 report_ids 가 덮는다)."}}}
+_X_SCOPE = {"properties": {
+    "agents": {"type": "array", "items": {"type": "string"},
+               "description": "전문가 키 목록 — risk_next_step 의 facts.review_order 에서 사용자가 고른다."},
+    "domains": {"type": "array", "items": {"type": "string"}, "description": "영역 코드 목록 — 이 대상의 검토 순서에 있는 영역만."},
+    "tiers": {"type": "array", "items": {"type": "string", "enum": list(planner.TIERS)}, "description": "Tier 목록."},
+    "unit_ids": {"type": "array", "items": {"type": "string"}, "description": "검토 단위 id 목록(risk_get_units 의 unit_id)."}}}
+_X_CELL_FILTER = {"properties": {
+    "agent_key": {"type": "string", "description": "이 전문가 키의 셀만."},
+    "unit_id": {"type": "string", "description": "이 검토 단위의 셀만."},
+    "domain": {"type": "string", "description": "이 영역 코드의 셀만."},
+    "error_code": {"type": "string", "description": "이 실패 까닭 코드의 셀만."},
+    "state": {"type": "string", "enum": list(review_cells.CELL_STATES), "description": "셀 상태."}}}
+_X_ITEM_POINT = {"required": ["x", "y", "z"], "properties": {
+    "x": {"type": "number", "description": "MCAD x(mm)."},
+    "y": {"type": "number", "description": "MCAD y(mm)."},
+    "z": {"type": "number", "description": "MCAD z(mm)."},
+    "unit": {"type": "string", "description": "길이 단위 — mm 만 받는다(비우면 mm, 다른 값은 422 unit_unsupported)."}}}
+_X_TURNS = _items(
+    persona={"type": "string", "description": "좌석 키 — 비면 그 항목은 세지 않는다."},
+    round={"type": "integer", "description": "라운드(1부터)."},
+    say={"type": "string", "description": "발언 글."},
+    position={"type": "string", "description": "입장 요지(선택)."},
+    stance={"type": "string", "description": "agree · conditional · oppose · abstain(그 밖은 conditional)."})
+_X_OMITTED = _items(source={"type": "string", "description": "근거 출처 표기."},
+                    text={"type": "string", "description": "좌석에 못 간 까닭 한 줄."})
+_X_CITES = _items(ref={"type": "string", "description": "참조 '<스킴>:<본문>'(risk_claims_for_ref 의 ref 문법)."},
+                  quote={"type": "string", "description": "인용 글(선택)."})
+_X_DECISIONS = _items(
+    a_stable={"description": "risk_get_sameas 의 pairs 행 a_stable 그대로."},
+    b_stable={"description": "risk_get_sameas 의 pairs 행 b_stable 그대로."},
+    decision={"type": "string", "enum": list(_SAMEAS_DECISIONS), "description": "confirm · reject."},
+    evidence={"description": "결정 근거(선택) — 함께 남는다."})
 
-@mcp.tool()
+
+@mcp.tool(annotations=_READ)
 def risk_list_projects() -> dict:
-    """여기서 시작한다 — 볼 수 있는 심사 과제 목록(targets[]=target_key · last_snapshot_id · 커버리지 · level)."""
+    """여기서 시작한다(읽기 전용) — 부른 사람이 볼 수 있는 심사 과제 목록 {projects[]} 을 쪽 없이 전부 준다, 과제마다 id · code · name · stage · targets(심사 대상 열쇠 target_key — 'diff:<id>' · 'snap:<id>') · last_snapshot_id · 원천(sources — kind · app_key · status) · 커버리지 · 완결 level · my_role(내 역할 — 서비스 · 조직 공개로만 보이면 null)이다, 다른 도구가 받는 id(project_id · snapshot_id · diff_id · target_key)를 여기서 얻는다, 과제 하나가 어디까지 왔고 다음에 무엇을 부를지는 risk_next_step(project_id), SP 과제 key · 차수로 찾기는 risk_find_projects_by_subject 다."""
     # 다른 도구가 전부 id 를 인자로 받는데 그 id 를 알아낼 길이 이것뿐이다(발견 도구 부재가 나머지를 잠근다).
     def listing() -> dict:
         caller = _caller()
@@ -409,7 +495,7 @@ def risk_list_projects() -> dict:
     return _guarded(listing)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 def risk_get_coverage(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
                       with_seats: Annotated[bool, Field(description=_A_WITH_SEATS)] = True,
                       domain: Annotated[str | None, Field(description=_A_COV_DOMAIN)] = None,
@@ -460,24 +546,24 @@ def risk_get_coverage(target_key: Annotated[str, Field(description=_A_TARGET_KEY
     return _guarded(call)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 def risk_list_panels(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
                      kind: Annotated[str | None, Field(description=_A_PANEL_KIND)] = None) -> dict:
-    """이 타깃에서 이미 돈 패널 목록(좌석·라운드·엔진·품질·보고서 id · kind coverage|issue · 쟁점 패널이면 issue_id) — panel_id 의 출처다, kind 로 거른다."""
+    """이 대상에서 이미 돈 패널 목록(읽기 전용) — {target_key, panels[]} 이고 패널마다 id · 좌석 · 라운드 · 엔진 · 상태 · 품질 · 모델 · 보고서 id · kind(coverage 좌석을 채우는 패널 · issue 쟁점 패널) · 쟁점 패널이면 issue_id 다, panel_id 의 출처라 좌석 발언 · 결정문은 risk_get_panel_transcript(panel_id), 진행판은 risk_get_coverage 로 본다, kind 로 거르고 패널 차례로 전부 준다."""
     def panels(key: str, *, owner_sub: str) -> dict:
         return routes.panels_payload(key, owner_sub=owner_sub, kind=kind)
 
     return _scoped("target", target_key, panels, target_key)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 def risk_get_panel_transcript(panel_id: Annotated[str, Field(description=_A_PANEL_ID)]) -> dict:
-    """패널 한 건의 좌석 발언·결정문·risk_spec — 보충 회차 전에 읽어 중복 제기를 막는다."""
+    """패널 한 건의 좌석 발언 · 결정문 · risk_spec 조회(읽기 전용) — {panel_id, decision_text, turns[], risk_spec(못 읽었으면 null)} 을 준다, panel_id 는 risk_list_panels 에서 얻는다, Claude 보충 회차(risk_get_brief → risk_submit_panel_result) 전에 읽어 이미 제기된 것을 다시 내지 않게 하고, 그 대상의 판정 행 전체는 risk_get_registry 로 본다."""
     return _scoped("panel", panel_id, routes.panel_transcript_payload, panel_id)
 
 
-@mcp.tool()
-def risk_taxonomy(part: Annotated[str, Field(description=_A_TAX_PART)] = "index",
+@mcp.tool(annotations=_READ)
+def risk_taxonomy(part: Annotated[str, Field(description=_A_TAX_PART, json_schema_extra=_enum(routes.TAXONOMY_PARTS))] = "index",
                   offset: Annotated[int, Field(description=_A_TAX_OFFSET)] = 0) -> dict:
     """통제 어휘 — severity·judgement·direction·domain 등 허용값(추측해 넣으면 422 다), part='index' 는 메커니즘 밖의 축 전부·어휘 색인·메커니즘 → 영역 배정표의 머리(review_status — 승인 전이면 draft), part='mechanism' 은 메커니즘 행, 'mech_owners' 는 배정표 행(owners·related), 'maps' 는 동의어·실패 사상, 'labels' 는 축별 표기 규칙(등급 [등급 A조] · 증거 유형 유형① · 주의 등급 주의 A · 판정 SP 키 VRD-COND 꼴 — 근거 묶음 · 보고 묶음이 이 표시 글만 쓴다)이고, 행 쪽은 약 2만 5천 자씩 주어 남으면 next_offset 을 offset 으로 주고 이어 받는다(자르지 않는다)."""
     def call() -> dict:
@@ -489,27 +575,27 @@ def risk_taxonomy(part: Annotated[str, Field(description=_A_TAX_PART)] = "index"
     return _guarded(call)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 def risk_get_precedents(diff_id: Annotated[str, Field(description=_A_DIFF_ID)]) -> dict:
-    """선례 — 같은 subject 의 과거 판정과 델타 선례(이 변경이 전에도 문제였나)."""
+    """선례 조회(읽기 전용) — 이 변경 비교(diff)의 대상과 같은 subject 의 과거 판정과 델타 선례(이 변경이 전에도 문제였나)를 {delta_priors, clusters(다른 과제의 등록부 묶음), rule_hits, pattern_candidates[{pattern_id, status, n_projects, precision}]} 로 준다, 다른 과제의 행은 그 비교의 주인과 부른 사람이 둘 다 볼 수 있는 과제의 것만이다, 변경의 위험을 설명할 때 risk_get_diff(part='summary') 다음에 부르고, 비슷한 과제 찾기는 risk_similar_projects 다."""
     # 다른 과제의 행은 소유자와 실제로 부른 사람 둘 다 볼 수 있는 과제의 것만이다(D46) — 범위 판정 · 쓰기는 그대로 소유자로 돈다(D44).
     return _scoped("diff", diff_id, lambda d, *, owner_sub: routes.brief_module.precedents(
         routes.get_store(), d, owner_sub=owner_sub, caller_projects=set(routes.visible_projects(_caller()))), diff_id)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 def risk_similar_projects(project_id: Annotated[str, Field(description=_A_PROJECT_ID)],
                           k: Annotated[int, Field(description=_A_SIMILAR_K)] = 5) -> dict:
-    """비슷한 과제 top-k — 계보·벡터·서술·subject 네 경로별로 따로 준다(섞지 않는다)."""
+    """비슷한 과제 top-k(읽기 전용) — 네 경로를 섞지 않고 따로 준다 — {lineage(앞 리비전 계보), vector(스냅샷 벡터), text(서술), subject(같은 subject), merged(경로를 가중 합친 목록 — k 는 벡터 · 서술 경로와 이것에 건다), corpus_n, reason{vector, text}(경로가 비었으면 그 까닭)}, MCP 길은 서술 검색(AIDataHub)을 부르지 않아 text 는 비고 reason.text 가 까닭을 말한다, 다른 과제는 그 과제의 주인과 부른 사람이 둘 다 볼 수 있는 것만이다, 같은 변경의 과거 판정은 risk_get_precedents 다."""
     # 다른 과제는 소유자와 실제로 부른 사람 둘 다 볼 수 있는 것만이다(D46) — 구성원이 소유자만 보는 과제를 알게 되지 않는다.
     return _scoped("project", project_id, lambda pid, *, owner_sub: routes.brief_module.similar_projects(
         routes.get_store(), pid, max(1, min(SIMILAR_K_MAX, int(k))), owner_sub=owner_sub,
         caller_projects=set(routes.visible_projects(_caller()))), project_id)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 def risk_get_snapshot(snapshot_id: Annotated[str, Field(description=_A_SNAPSHOT_ID)],
-                      part: Annotated[str, Field(description=_A_SNAP_PART)],
+                      part: Annotated[str, Field(description=_A_SNAP_PART, json_schema_extra=_enum(routes.SNAPSHOT_PARTS))],
                       offset: Annotated[int, Field(description=_A_SNAP_OFFSET)] = 0) -> dict:
     """스냅샷 조회(part ∈ ir|state|nodes|edges|calls|rule_hits, nodes·edges 는 한 번에 500 + truncated 이고 next_offset 을 offset 으로 주면 이어 받는다), 답마다 provenance(원천의 앱 키 · 단계 신호 · 판 · 환경 · 개수와 모르는 칸의 까닭 · 경고 — risk_get_provenance 와 같은 꼴)가 붙는다."""
     limit = NODE_LIMIT if part in ("nodes", "edges") else None
@@ -521,9 +607,9 @@ def risk_get_snapshot(snapshot_id: Annotated[str, Field(description=_A_SNAPSHOT_
     return _scoped("snapshot", snapshot_id, call, snapshot_id)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 def risk_get_diff(diff_id: Annotated[str, Field(description=_A_DIFF_ID)],
-                  part: Annotated[str, Field(description=_A_DIFF_PART)],
+                  part: Annotated[str, Field(description=_A_DIFF_PART, json_schema_extra=_enum(routes.DIFF_PARTS))],
                   change_kind: Annotated[str | None, Field(description=_A_CHANGE_KIND)] = None,
                   q: Annotated[str | None, Field(description=_A_DIFF_Q)] = None,
                   offset: Annotated[int, Field(description=_A_DIFF_OFFSET)] = 0,
@@ -535,7 +621,7 @@ def risk_get_diff(diff_id: Annotated[str, Field(description=_A_DIFF_ID)],
                    change_kind=change_kind, q=q)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 def risk_get_registry(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
                       status: Annotated[str | None, Field(description=_A_REG_STATUS)] = None,
                       severity: Annotated[str | None, Field(description=_A_REG_SEVERITY)] = None,
@@ -590,20 +676,20 @@ def _registry_row(row: dict, keep: int | None) -> dict:
     return {**out, "merged": {**slim, "lists_total": totals} if totals else slim}
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 def risk_claims_for_ref(ref: Annotated[str, Field(description=_A_REF)],
                         offset: Annotated[int, Field(description=_A_CLAIM_OFFSET)] = 0) -> dict:
-    """참조(ref 문법 §0.2.1)에 앵커된 주장 목록(rr_claim_refs 조인 한 번에 100) 조회, next_offset 을 offset 으로 주면 이어 받는다."""
+    """참조 하나에 앵커된 주장 목록(읽기 전용) — ref('<스킴>:<본문>', 예 p:0123456789ab)를 인용한 패널 판정 · 사람 finding 의 주장을 부른 사람이 볼 수 있는 과제 안에서 한 번에 최대 100건 준다(truncated 면 next_offset 을 offset 으로 주고 이어 받는다 — 자르지 않는다), 부품 · 계면 · 변경 하나가 어디서 문제로 지목됐나를 볼 때 쓰고, 대상 하나의 판정 행 전체는 risk_get_registry 다."""
     # 단일 id 가 아니라 역색인이라 문지기 대신 caller 가 보는 과제 집합으로 결과를 좁힌다(§8.2.5 ②).
     return _guarded(lambda: routes.claims_for_ref(
         ref, limit=CLAIM_LIMIT, projects=routes.visible_projects(_caller()), offset=offset))
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False, idempotent=False, world=True))
 def risk_get_brief(target_key: Annotated[str, Field(description=_A_BRIEF_TARGET)],
                    brief_token: Annotated[str, Field(description=_A_BRIEF_TOKEN)],
-                   tier: Annotated[str, Field(description=_A_BRIEF_TIER)] = "B") -> dict:
-    """토큰의 패널 브리프 1건 조회(panels[0].delib_opts.evidence 가 근거 E0~E9 이고 항목의 result_chars 는 옮겨 적기 대조용 원문 길이, 옛 한도에 잘린 것은 brief_clipped·brief_notice) — 열쇠는 brief_token 이고 결과를 낼 수 있는 신원(게이트웨이 위임으로 확인된 그 대상 과제의 주인 · 편집자)에게만 열며 tier='A' 는 웹 전용."""
+                   tier: Annotated[str, Field(description=_A_BRIEF_TIER, json_schema_extra=_enum(planner.TIERS))] = "B") -> dict:
+    """토큰의 패널 브리프 1건 받기(panels[0].delib_opts.evidence 가 근거 E0~E9 이고 항목의 result_chars 는 옮겨 적기 대조용 원문 길이, 옛 한도에 잘린 것은 brief_clipped·brief_notice) — 열쇠는 brief_token(사용자가 웹 화면에서 복사해 준다)이고 결과를 낼 수 있는 신원(게이트웨이 위임으로 확인된 그 대상 과제의 주인 · 편집자)에게만 열며 tier='A' 는 웹 전용이다, 부를 때마다 그 패널의 브리프를 지금 조립해 원장에 동결(덮어씀)하고 패널 품질 칸을 적으므로 읽기 도구가 아니다, 결과는 panels[0].panel_id 로 risk_submit_panel_result 에 낸다."""
     if tier == "A":
         return {"error": "tier_a_web_only"}
 
@@ -619,19 +705,19 @@ def risk_get_brief(target_key: Annotated[str, Field(description=_A_BRIEF_TARGET)
     return _guarded(call)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False, destructive=True, idempotent=False))
 def risk_submit_panel_result(
     panel_id: Annotated[str, Field(description=_A_SUBMIT_PANEL)],
-    engine: Annotated[str, Field(description=_A_ENGINE)],
+    engine: Annotated[str, Field(description=_A_ENGINE, json_schema_extra=_enum(_ENGINES))],
     decision_text: Annotated[str, Field(description=_A_DECISION)],
-    turns: Annotated[list[dict], Field(description=_A_TURNS)],
+    turns: Annotated[list[dict], Field(description=_A_TURNS, json_schema_extra=_X_TURNS)],
     report_id: Annotated[int | None, Field(description=_A_REPORT_ID)] = None,
     *,
     actor: Annotated[str, Field(description=_A_SUBMIT_ACTOR)],
     model: Annotated[str | None, Field(description=_A_MODEL)] = None,
-    evidence_omitted: Annotated[list[dict] | None, Field(description=_A_OMITTED)] = None,
+    evidence_omitted: Annotated[list[dict] | None, Field(description=_A_OMITTED, json_schema_extra=_X_OMITTED)] = None,
 ) -> dict:
-    """패널 결과 제출(REST POST /api/panels/{id}/complete 와 같은 함수, 게이트웨이 위임으로 확인된 그 대상 과제의 주인 · 편집자만 낸다, actor 는 미검증 표기, evidence_omitted=[{source,text}] 는 좌석에 못 간 근거)."""
+    """패널 결과 제출 — 쓰기: 낼 패널 · 결정문을 사용자에게 확인한 뒤 부른다, REST POST /api/panels/{id}/complete 와 같은 함수이고 게이트웨이 위임으로 확인된 그 대상 과제의 주인 · 편집자만 낸다, panel_id 는 risk_get_brief 의 panels[0].panel_id · 좌석 발언은 엔진 심의면 deliberate_transcript(full=true) 에서 옮긴다, 결정문의 risk_spec 이 판정 원자로 앉고(못 읽으면 spec_parse_failed) 다시 내면(done · error 패널) 그 패널의 판정이 새로 선다, actor 는 미검증 표기이고 evidence_omitted=[{source,text}] 는 좌석에 못 간 근거다, 쟁점 패널은 issue_panel_web_only 다."""
     def call() -> dict:
         # 소유권은 도달한 위임 신원이 정한다 — 자칭 actor 를 열쇠로 쓰면 남이 actor=<소유자> 로 남의 패널을 종결한다(SEC-5).
         ident = routes.mcp_identity(_request())
@@ -656,25 +742,25 @@ def risk_submit_panel_result(
     return _guarded(call)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False, idempotent=False))
 def risk_add_finding(
     target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
     claim: Annotated[str, Field(description=_A_CLAIM)],
-    cites: Annotated[list[dict], Field(description=_A_CITES)],
+    cites: Annotated[list[dict], Field(description=_A_CITES, json_schema_extra=_X_CITES)],
     *,
     actor: Annotated[str, Field(description=_A_FINDING_ACTOR)],
-    direction: Annotated[str, Field(description=_A_DIRECTION)] = "risk",
-    domain: Annotated[str | None, Field(description=_A_FINDING_DOMAIN)] = None,
-    mechanism: Annotated[str, Field(description=_A_MECHANISM)] = "unclassified",
+    direction: Annotated[str, Field(description=_A_DIRECTION, json_schema_extra=_enum(routes.HUMAN_DIRECTIONS))] = "risk",
+    domain: Annotated[str | None, Field(description=_A_FINDING_DOMAIN, json_schema_extra=_enum(routes.human_domains(), optional=True))] = None,
+    mechanism: Annotated[str, Field(description=_A_MECHANISM, json_schema_extra=_enum(_MECHANISM_VALUES))] = "unclassified",
     mechanism_detail: Annotated[str | None, Field(description=_A_MECH_DETAIL)] = None,
     change_kind: Annotated[str | None, Field(description=_A_FINDING_CHANGE)] = None,
     subject_key: Annotated[str | None, Field(description=_A_SUBJECT_KEY)] = None,
     subject_names: Annotated[list[str] | None, Field(description=_A_SUBJECT_NAMES)] = None,
-    severity: Annotated[str | None, Field(description=_A_SEVERITY)] = None,
-    judgement: Annotated[str | None, Field(description=_A_JUDGEMENT)] = None,
+    severity: Annotated[str | None, Field(description=_A_SEVERITY, json_schema_extra=_enum(routes.HUMAN_SEVERITIES, optional=True))] = None,
+    judgement: Annotated[str | None, Field(description=_A_JUDGEMENT, json_schema_extra=_enum(routes.HUMAN_JUDGEMENTS, optional=True))] = None,
     warrant: Annotated[str | None, Field(description=_A_WARRANT)] = None,
 ) -> dict:
-    """사람 finding 등록(REST POST /api/targets/{key}/findings 와 같은 함수, 작성자는 게이트웨이 위임으로 확인된 신원이고 actor 는 신원이 아니다, 인용 0건은 422)."""
+    """사람 finding 등록 — 쓰기: 어느 대상에 어떤 주장 · 인용 · 어휘를 넣을지 사용자에게 확인한 뒤 부른다, REST POST /api/targets/{key}/findings 와 같은 함수이고 부를 때마다 새 행이다, 작성자는 게이트웨이 위임으로 확인된 신원이고 actor 는 신원이 아니다, 통제 어휘(direction · domain · mechanism · severity · judgement)는 risk_taxonomy 의 허용값만이고 밖의 값은 422 taxonomy_invalid 와 허용값이다, 인용 0건은 422 cites_required 다, 들어간 행은 risk_get_registry 에서 본다."""
     body = routes.HumanFindingBody(
         direction=direction, domain=domain, mechanism=mechanism, mechanism_detail=mechanism_detail,
         change_kind=change_kind, subject_key=subject_key, subject_names=list(subject_names or []),
@@ -697,30 +783,30 @@ def risk_add_finding(
 # 신원은 도달한 자격(게이트웨이 위임 단언·개인 Bearer)이고 자칭 actor 는 없다. 쓰기는 그 가운데 게이트웨이 위임으로 확인된
 # 단언(X-Hwax-Delegate-Email 로 발급)일 때만 한다(entry.require_delegate). 비밀(PAT)은 인자로 받지 않는다.
 # 같은 호출을 두 번 해도 같은 행이다 — 게이트웨이의 사람별 길은 실패하면 한 번 더 부른다.
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 async def risk_next_step(project_id: Annotated[str | None, Field(description=_A_NEXT_PROJECT)] = None) -> dict:
     """Claude 입구의 길잡이(읽기 전용) — 과제가 어느 단계(소스·캡처·리비전·same-as·비교·심사 대상·명단·잡·결과)이고 무엇이 막혔는지(고칠 곳 fix)와 다음에 부를 도구·인자(next)를 한 번에 준다, project_id 없이 부르면 내 과제 목록이고 acting_as 는 이 호출이 누구로 해석됐는지다, 과제 구성원(편집자 · 보기)도 부를 수 있고 project.my_role 이 내 역할이다 — 보기에게는 쓰기 걸음 대신 role_insufficient 막힘이 선다(쓰기는 과제 주인 · 편집자만), 과제를 주면 provenance(원천 출처 표지 — risk_get_provenance 꼴)가 붙는다."""
     return _fit_guide(await _entry(entry.next_step, project_id=project_id))
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False))
 async def risk_create_project(code: Annotated[str, Field(description=_A_CODE)],
                               name: Annotated[str, Field(description=_A_NAME)],
-                              classification: Annotated[str, Field(description=_A_CLASSIFICATION)],
+                              classification: Annotated[str, Field(description=_A_CLASSIFICATION, json_schema_extra=_enum(routes.CLASSIFICATIONS))],
                               stage: Annotated[str | None, Field(description=_A_STAGE)] = None,
                               predecessor_project_id: Annotated[str | None, Field(description=_A_PREDECESSOR)] = None,
                               product_code: Annotated[str | None, Field(description=_A_PRODUCT_CODE)] = None,
-                              adh_scope: Annotated[dict | None, Field(description=_A_ADH_SCOPE)] = None) -> dict:
+                              adh_scope: Annotated[dict | None, Field(description=_A_ADH_SCOPE, json_schema_extra=_X_ADH_SCOPE)] = None) -> dict:
     """심사 과제 만들기 — 쓰기: 사용자에게 과제 코드·이름·등급(classification=internal|confidential, 반출 경계)을 확인한 뒤 부른다, 웹 POST /api/projects 와 같은 함수이고 호출자 소유라 그 사람의 웹 과제 목록에 그대로 뜬다, 같은 code 를 다시 보내면 기존 과제를 돌려준다(created:false), 새 리비전이 소스 앱의 다른 프로젝트면 predecessor_project_id 로 앞 과제를 잇는다."""
     return await _entry(entry.create_project, code=code, name=name, classification=classification, stage=stage,
                         predecessor_project_id=predecessor_project_id, product_code=product_code,
                         adh_scope=adh_scope)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False, world=True))
 async def risk_add_source(project_id: Annotated[str, Field(description=_A_PROJECT_ID)],
-                          kind: Annotated[str, Field(description=_A_SOURCE_KIND)],
-                          ref: Annotated[dict, Field(description=_A_SOURCE_REF)],
+                          kind: Annotated[str, Field(description=_A_SOURCE_KIND, json_schema_extra=_enum(routes.SOURCE_KINDS))],
+                          ref: Annotated[dict, Field(description=_A_SOURCE_REF, json_schema_extra=_X_SOURCE_REF)],
                           app_key: Annotated[str | None, Field(description=_A_APP_KEY)] = None,
                           bridge_declared: Annotated[bool, Field(description=_A_BRIDGE)] = False) -> dict:
     """과제에 소스 연결 — 쓰기: 어느 과제에 어떤 소스를 붙일지 사용자에게 확인한 뒤 부른다, kind=mcad ref={stepforge_project_id, detect_job_id?}(StepForge) · dyna ref={session_id, file_id}(DynaForge, 본인 세션) · dyna_result ref={report_ids[]}, 같은 소스는 기존 행을 돌려주고 같은 kind 의 다른 소스는 거절한다(캡처는 종류마다 하나만 읽고 소스는 지울 수 없다), 내가 구성원인 다른 과제에 같은 소스가 이미 붙어 있으면 막지 않고 duplicate_of[{project_id, code, owner_sub, created_at}] 로 알린다(사용자에게 보인다)."""
@@ -728,10 +814,10 @@ async def risk_add_source(project_id: Annotated[str, Field(description=_A_PROJEC
                         bridge_declared=bridge_declared)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False, world=True))
 async def risk_capture_snapshot(project_id: Annotated[str, Field(description=_A_PROJECT_ID)],
                                 label: Annotated[str | None, Field(description=_A_LABEL)] = None,
-                                kinds: Annotated[list[str] | None, Field(description=_A_KINDS)] = None,
+                                kinds: Annotated[list[str] | None, Field(description=_A_KINDS, json_schema_extra={"items": {"type": "string", "enum": list(routes.SOURCE_KINDS)}})] = None,
                                 report_ids: Annotated[list[int] | None, Field(description=_A_REPORT_IDS)] = None,
                                 detect_result_file_id: Annotated[str | None, Field(description=_A_DETECT_FILE)] = None,
                                 allow_large: Annotated[bool, Field(description=_A_ALLOW_LARGE)] = False) -> dict:
@@ -740,77 +826,77 @@ async def risk_capture_snapshot(project_id: Annotated[str, Field(description=_A_
                         report_ids=report_ids, detect_result_file_id=detect_result_file_id, allow_large=allow_large)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False))
 async def risk_ack_gate(snapshot_id: Annotated[str, Field(description=_A_SNAPSHOT_ID)],
-                        gate: Annotated[str, Field(description=_A_GATE)],
+                        gate: Annotated[str, Field(description=_A_GATE, json_schema_extra=_enum(routes.GATE_KEYS))],
                         reason: Annotated[str, Field(description=_A_GATE_REASON)],
                         gates_hash: Annotated[str | None, Field(description=_A_GATES_HASH)] = None) -> dict:
-    """실패한 비차단 게이트(G1~G5·G7)에 사유 남기기 — 쓰기: 사유를 사용자에게 확인한 뒤 부른다, 진행을 막지 않는 표기라 판정 pass 는 그대로이고 G6(단위·크기)은 차단이라 ack 할 수 없다(소스를 고쳐 재캡처), 같은 ack 는 한 행이다."""
+    """실패한 비차단 게이트(G1~G5·G7)에 사유 남기기 — 쓰기: 사유를 사용자에게 확인한 뒤 부른다, 진행을 막지 않는 표기라 판정 pass 는 그대로이고 G6(단위·크기)은 차단이라 ack 할 수 없다(소스를 고쳐 재캡처), 같은 ack 는 한 행이다, 어느 게이트가 실패했는지는 risk_capture_snapshot 응답(gates_summary) · risk_next_step 의 facts 에 있다."""
     return await _entry(entry.ack_gate, snapshot_id=snapshot_id, gate=gate, reason=reason, gates_hash=gates_hash)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 async def risk_get_sameas(base_snapshot_id: Annotated[str, Field(description=_A_BASE_SNAP)],
                           target_snapshot_id: Annotated[str, Field(description=_A_TARGET_SNAP)]) -> dict:
-    """두 스냅샷 사이 같은 부품 대응표(읽기 전용) — 정하지 못한(pending)·충돌·퍼지 매칭 행과 a_stable·b_stable 을 준다, risk_decide_sameas 전에 읽어 사용자에게 보인다."""
+    """두 스냅샷 사이 같은 부품 대응표(읽기 전용) — 정하지 못한(pending)·충돌·퍼지 매칭 행과 a_stable·b_stable 을 준다, 두 스냅샷 id 는 risk_next_step 의 facts.pair 에서 얻고, risk_decide_sameas 전에 읽어 사용자에게 보인다(확정한 대응은 그 뒤 risk_create_diff 의 비교에 반영된다), 두 스냅샷 과제의 구성원만 연다."""
     return await _entry(entry.get_sameas, base_snapshot_id=base_snapshot_id, target_snapshot_id=target_snapshot_id)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False, destructive=True))
 async def risk_decide_sameas(base_snapshot_id: Annotated[str, Field(description=_A_BASE_SNAP)],
                              target_snapshot_id: Annotated[str, Field(description=_A_TARGET_SNAP)],
-                             decisions: Annotated[list[dict], Field(description=_A_DECISIONS)]) -> dict:
+                             decisions: Annotated[list[dict], Field(description=_A_DECISIONS, json_schema_extra=_X_DECISIONS)]) -> dict:
     """same-as 확정 — 쓰기: 어느 대응을 confirm|reject 할지 사용자에게 확인한 뒤 부른다, decisions=[{a_stable, b_stable, decision}] 이고 열쇠(scope·pair_key)는 도구가 채운다, 변경 비교를 만들기 전에 해야 그 비교에 반영된다, 같은 결정은 다시 보내도 한 행이다."""
     return await _entry(entry.decide_sameas, base_snapshot_id=base_snapshot_id,
                         target_snapshot_id=target_snapshot_id, decisions=decisions)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False))
 async def risk_create_diff(base_snapshot_id: Annotated[str, Field(description=_A_BASE_SNAP)],
                            target_snapshot_id: Annotated[str, Field(description=_A_TARGET_SNAP)]) -> dict:
-    """두 스냅샷의 변경 비교 만들기 — 쓰기: 어느 두 스냅샷(base=이전 리비전·target=새 리비전)을 비교할지 사용자에게 확인한 뒤 부른다, 같은 쌍이면 저장된 비교를 돌려주고(created:false) G6 으로 막힌 스냅샷이면 gate_blocked 다."""
+    """두 스냅샷의 변경 비교 만들기 — 쓰기: 어느 두 스냅샷(base=이전 리비전·target=새 리비전)을 비교할지 사용자에게 확인한 뒤 부른다, 같은 쌍이면 저장된 비교를 돌려주고(created:false) G6 으로 막힌 스냅샷이면 gate_blocked 다, 답의 diff_id 로 risk_open_target(kind='diff') 를 열고 변경 줄은 risk_get_diff 로 본다."""
     return await _entry(entry.create_diff, base_snapshot_id=base_snapshot_id, target_snapshot_id=target_snapshot_id)
 
 
-@mcp.tool()
-async def risk_open_target(kind: Annotated[str, Field(description=_A_OPEN_KIND)],
+@mcp.tool(annotations=_ann(read=False))
+async def risk_open_target(kind: Annotated[str, Field(description=_A_OPEN_KIND, json_schema_extra=_enum(_TARGET_KINDS))],
                            ref_id: Annotated[str, Field(description=_A_REF_ID)],
                            consent: Annotated[bool, Field(description=_A_OPEN_CONSENT)] = False,
-                           flow: Annotated[str | None, Field(description=_A_FLOW)] = None,
+                           flow: Annotated[str | None, Field(description=_A_FLOW, json_schema_extra=_enum(_literal(routes.TargetBody, 'flow'), optional=True))] = None,
                            reason: Annotated[str | None, Field(description=_A_FLOW_REASON)] = None) -> dict:
     """심사 대상 열기 — 쓰기: 무엇을 어느 방식으로 심사할지 사용자에게 확인한 뒤 부른다(동의를 받아 consent=true), kind=diff(변경 심사, ref_id=diff_id)|snap(현황 심사, ref_id=snapshot_id), flow=panels(영역을 섞은 패널 3라운드, 기본)|cells(전문가별 카드 대조 — 단위가 안 서면 panels 로 열고 flow_fallback 에 까닭), 전문가 명단을 고정하고 Tier 별 패널 수를 준다, 이미 연 내 대상이면 그것을 돌려주고(flow 가 다르면 방식을 바꾼다 — reason 은 감사에 남는다) 명단이 비었으면 그 자리에서 다시 받는다."""
     return await _entry(entry.open_target, kind=kind, ref_id=ref_id, consent=consent, flow=flow, reason=reason)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False, world=True))
 async def risk_start_job(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
-                         tier: Annotated[str | None, Field(description=_A_TIER)] = None,
+                         tier: Annotated[str | None, Field(description=_A_TIER, json_schema_extra=_enum(planner.TIERS, optional=True))] = None,
                          consent: Annotated[bool, Field(description=_A_JOB_CONSENT)] = False,
                          modifiers: Annotated[list[str] | None, Field(description=_A_MODIFIERS)] = None,
                          user_memo: Annotated[str | None, Field(description=_A_USER_MEMO)] = None,
                          concurrency: Annotated[int, Field(description=_A_CONCURRENCY, json_schema_extra=_CONCURRENCY_RANGE)] = 1,
-                         mode: Annotated[str, Field(description=_A_MODE)] = "panels",
-                         scope: Annotated[dict | None, Field(description=_A_SCOPE)] = None,
-                         llm: Annotated[str | None, Field(description=_A_LLM)] = None,
+                         mode: Annotated[str, Field(description=_A_MODE, json_schema_extra=_enum(_literal(routes.JobBody, 'mode')))] = "panels",
+                         scope: Annotated[dict | None, Field(description=_A_SCOPE, json_schema_extra=_X_SCOPE)] = None,
+                         llm: Annotated[str | None, Field(description=_A_LLM, json_schema_extra=_enum(_literal(routes.JobBody, 'llm'), optional=True))] = None,
                          consent_external: Annotated[StrictBool | None, Field(description=_A_CONSENT_EXTERNAL)] = None,
-                         exclude_evidence: Annotated[list[str] | None, Field(description=_A_EXCLUDE_EVIDENCE)] = None) -> dict:
+                         exclude_evidence: Annotated[list[str] | None, Field(description=_A_EXCLUDE_EVIDENCE, json_schema_extra={"items": {"type": "string", "enum": list(brief.EXCLUDABLE_ITEMS)}})] = None) -> dict:
     """심사 잡 시작 — 쓰기: 범위와 비용(패널 수·LLM 호출 추정)을 사용자에게 확인한 뒤 부른다(Tier C 와 호출 추정이 큰 검토는 consent=true), mode=panels(기본 — tier 필수, Tier 는 누적이다 A 도메인 대표 → B → C 전원)|reviews(카드 대조 대상의 전문가별 카드 대조 — tier·modifiers·concurrency 없이 scope={agents·domains·tiers·unit_ids} 로 범위를 주고, 전문가는 risk_next_step 의 facts.review_order 를 보고 사용자가 고른다), 심사는 앱 러너가 돌리고 결과는 웹에 그대로 보인다, 같은 대상의 살아 있는 잡(panels 는 같은 Tier)이 있으면 그것을 돌려주고, 자격이 없으면 웹 설정 화면에서 등록하라는 fix 로 답한다. llm=glm(기본 — 빼도 같다)|claude(검토 잡 · 패널 잡 — 판단 LLM 이 사용자 본인의 Claude Code 워크플로 hwax-risk-claude 다, 좌석 조회는 글 왕복으로 엔진이 실행한다): 이 잡의 지식카드·설계 변경 원문과, 사슬이 이어 도는 쟁점 패널·종합 요약의 입력(이 대상 전체의 등록부 행·쟁점·요약 — 다른 사람의 검토 결과도 든다)이 Claude(외부)로 나갑니다(패널 잡은 그 패널의 브리프 · 좌석 조회 결과) — 사용자에게 그 사실을 보이고 동의를 받은 뒤에만 consent_external=true(JSON 참 — 글자 'true' · 1 은 받지 않는다)를 더한다(동의 없이 true 를 채우지 않는다 · 없으면 consent_external_required), 이 박스의 에이전트 서버가 그 길을 열지 않았으면 external_llm_unavailable, 잡은 동의한 사람의 PAT 로만 돌고 그 사람이 Claude Code 에서 워크플로를 돌려야 나아간다(멈추면 보류 external_worker), 사슬이 잇는 쟁점·종합 잡도 같은 선택과 동의를 물려받는다(쟁점 잡은 그 사슬이 고른 쟁점만 — 다른 사람의 GLM 일 · 사람이 올린 쟁점 · 보고서 다시 내기는 GLM 잡으로 간다), 같은 Tier 의 살아 있는 패널 잡이 판단 LLM 이 다르면 그 잡을 돌려주며 differs 에 llm 을 싣는다(바꾸지 않는다 — 취소한 뒤 새로). 살아 있는 패널 잡을 돌려줄 때는 그 잡이 도는 동시 실행(concurrency)을 싣고 청한 값으로 새 잡이 받을 자리 수와 다르면 differs 에 concurrency 를 싣는다. exclude_evidence 는 사용자가 패널 브리프에서 뺀 항목 키(E2~E9)만 준다 — 그 잡의 패널 브리프에서 빠지고 감사 한 행이 서며, 살아 있는 잡을 돌려줄 때는 그 잡이 빼는 항목을 exclude_evidence 로 싣고(빼지 않는 잡은 칸이 없다) 준 값과 다르면 differs 에 exclude_evidence 를 싣는다."""
     return await _entry(entry.start_job, target_key=target_key, tier=tier, consent=consent, modifiers=modifiers,
                         user_memo=user_memo, concurrency=concurrency, mode=mode, scope=scope, llm=llm,
                         consent_external=consent_external, exclude_evidence=exclude_evidence)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False, destructive=True, world=True))
 async def risk_job_action(job_id: Annotated[str, Field(description=_A_JOB_ID)],
-                          action: Annotated[str, Field(description=_A_ACTION)],
+                          action: Annotated[str, Field(description=_A_ACTION, json_schema_extra=_enum((*routes.JOB_ACTIONS, *entry._DISPOSE_ACTIONS)))],
                           reason: Annotated[str | None, Field(description=_A_ACTION_REASON)] = None,
-                          filter: Annotated[dict | None, Field(description=_A_CELL_FILTER)] = None,
+                          filter: Annotated[dict | None, Field(description=_A_CELL_FILTER, json_schema_extra=_X_CELL_FILTER)] = None,
                           consent: Annotated[bool, Field(description=_A_ACTION_CONSENT)] = False) -> dict:
     """심사 잡 일시정지·재개·취소(action=pause|resume|cancel)와 검토 잡의 실패 셀 처분(action=retry_failed|skip_failed) — 쓰기: 사용자에게 확인한 뒤 부른다(취소는 되돌릴 수 없다), 이미 그 상태면 그대로 돌려주고(changed:false), 앱 재기동으로 멈춘 잡은 resume 해야 이어 돈다. 처분은 그 잡이 찍은 failed 셀을 다시 열거나 사유 reason(4~300자, 넘김은 필수)과 함께 넘긴다 — filter{agent_key?, unit_id?, domain?, error_code?} 로 좁히고, 응답 keys 는 50개까지이고 keys_total 이 전부의 수다. 다시가 세울 검토 잡의 호출 추정이 동의 문턱을 넘으면 consent_required 다 — 범위와 비용을 사용자에게 보이고 동의를 받은 뒤에만 consent=true 로 다시 부른다(REST 의 consent 와 같은 뜻, retry_failed · resume 만). 검토 잡이 다시 연 셀의 몫을 넘어 멈췄으면(hold consent_extra — 진행판 reopened_extra 가 셀 수 · 추정 호출을 준다) 재개에도 같은 동의가 든다, 동의하지 않으면 skip_failed 에 filter={'state':'pending'} 로 그 셀을 넘기고(여유 안이면 잡이 이어 돈다), 잡 상한(hold max_calls)은 동의로 풀리지 않는다."""
     return await _entry(entry.job_action, job_id=job_id, action=action, reason=reason, filter=filter, consent=consent)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False, destructive=True, idempotent=False))
 async def risk_repersist_panel(panel_id: Annotated[str, Field(description=_A_REPERSIST_PANEL)],
                                discard: Annotated[bool, Field(description=_A_DISCARD)] = False) -> dict:
     """저장 실패한 패널 다시 저장 — 쓰기: 사용자에게 확인한 뒤 부른다, 엔진 결과는 남았는데 원장에 앉히지 못해 persist_error 로 닫힌 패널을 그 결과로 다시 앉힌다(risk_next_step 의 blocked repersist_pending 이 panel_id 를 준다), 그 전에는 재개해도 이 대상에 새 패널이 편성되지 않는다, 같은 결과로 되풀이해 실패하면 discard=true 로 포기한다(엔진 결과는 패널에 남고 좌석은 다음 패널에서 다시 돈다)."""
@@ -837,10 +923,10 @@ def _fit_wire(page: Callable[[int], dict]) -> dict:
     return out
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 def risk_get_units(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
                    unit_id: Annotated[str | None, Field(description=_A_UNITS_UNIT)] = None,
-                   part: Annotated[str, Field(description=_A_UNITS_PART)] = "manifest",
+                   part: Annotated[str, Field(description=_A_UNITS_PART, json_schema_extra=_enum(('manifest', *units.UNIT_PARTS)))] = "manifest",
                    offset: Annotated[int, Field(description=_A_UNITS_OFFSET)] = 0) -> dict:
     """검토 단위 조회(카드 대조가 전문가마다 도는 단위) — part='manifest' 는 활성 빌드의 단위 목록(seq·종류·제목·목록 글·변경 줄 수), unit_id 와 part ∈ summary|lines|evidence 는 그 단위의 요약 글·변경 줄(소유 + 문맥)·동결 근거이고, 한 번에 약 2만 자씩 주어 남으면 next_offset 을 offset 으로 주고 이어 받는다(자르지 않는다), 단위가 없는 대상은 status 'none' 이다."""
     def manifest(key: str, *, owner_sub: str) -> dict:
@@ -913,11 +999,11 @@ def _fit_provenance(out: dict) -> dict:
     return out
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 def risk_get_cells(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
                    agent_key: Annotated[str | None, Field(description=_A_CELL_AGENT)] = None,
                    unit_id: Annotated[str | None, Field(description=_A_CELL_UNIT)] = None,
-                   state: Annotated[str | None, Field(description=_A_CELL_STATE)] = None,
+                   state: Annotated[str | None, Field(description=_A_CELL_STATE, json_schema_extra=_enum(review_cells.CELL_STATES, optional=True))] = None,
                    limit: Annotated[int, Field(description=_A_CELL_LIMIT)] = 200,
                    offset: Annotated[int, Field(description=_A_NEXT_OFFSET)] = 0,
                    job_id: Annotated[str | None, Field(description=_A_CELL_JOB)] = None) -> dict:
@@ -948,12 +1034,12 @@ def _report_page_chars(meta: dict, report: dict, *, part: str, unit_id: str | No
         chars = max(1, min(chars - 1, chars * MCP_RESULT_CHARS // max(over) - 1))
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 def risk_get_expert_report(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
                            agent_key: Annotated[str, Field(description=_A_EXPERT_AGENT)],
-                           part: Annotated[str, Field(description=_A_EXPERT_PART)] = "summary",
+                           part: Annotated[str, Field(description=_A_EXPERT_PART, json_schema_extra=_enum(expert_report.PARTS))] = "summary",
                            unit_id: Annotated[str | None, Field(description=_A_EXPERT_UNIT)] = None,
-                           page: Annotated[int, Field(description=_A_REPORT_PAGE)] = 1,
+                           page: Annotated[int, Field(description=_A_REPORT_PAGE, json_schema_extra=_X_PAGE)] = 1,
                            version: Annotated[int | None, Field(description=_A_REPORT_VERSION)] = None) -> dict:
     """전문가 보고서 읽기(읽기 전용) — 카드 대조 검토가 마감 때 조립한 전문가 한 명의 보고서를 마크다운 쪽으로 준다, part=summary(머리·본 범위·올린 finding·검토 품질)|units(단위별 분석·카드 밖 지적·넘김·필요 정보·메커니즘)|cards(카드 점검표·배경 카드·판정 못 한 카드)|full, unit_id 로 한 단위만, 한 쪽은 약 2만 5천 자 안이고 next_page 를 page 로 주어 이어 받는다(본문을 자르지 않는다 — 쪽을 차례로 이으면 그 part 전체다), 둘째 쪽부터는 첫 쪽 응답의 version 을 version 으로 주면 그사이 다시 마감돼 판이 바뀐 경우 report_version_moved 로 알려 다른 판의 쪽이 섞이지 않는다(그때는 처음 쪽부터 다시), 카드 인용은 판정당 200자이고 원래 길이를 적는다."""
     def report(key: str, *, owner_sub: str) -> dict:
@@ -970,7 +1056,7 @@ def risk_get_expert_report(target_key: Annotated[str, Field(description=_A_TARGE
 ISSUE_LIMIT = 100
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 def risk_get_issues(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
                     state: Annotated[str | None, Field(description=_A_ISSUE_STATE)] = None,
                     p_class: Annotated[str | None, Field(description=_A_P_CLASS)] = None,
@@ -997,11 +1083,11 @@ def _synthesis_page_chars(meta: dict, report: dict, *, part: str) -> int:
         chars = max(1, min(chars - 1, chars * MCP_RESULT_CHARS // max(over) - 1))
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 def risk_get_report(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
-                    part: Annotated[str, Field(description=_A_SYNTH_PART)] = "summary",
+                    part: Annotated[str, Field(description=_A_SYNTH_PART, json_schema_extra=_enum(synth.PARTS))] = "summary",
                     version: Annotated[int | None, Field(description=_A_REPORT_VERSION)] = None,
-                    page: Annotated[int, Field(description=_A_REPORT_PAGE)] = 1) -> dict:
+                    page: Annotated[int, Field(description=_A_REPORT_PAGE, json_schema_extra=_X_PAGE)] = 1) -> dict:
     """종합 보고서 읽기(읽기 전용, 카드 대조 대상) — 그 판(rr_reports — 앱 사본이 정본)의 마크다운 쪽, part=summary(완결 표기·잔여·수·종합 서술·주의 A·B·쟁점 결과·미토의 쟁점·품질 블록)|domains(영역 15쪽 — 영역 요약 서술과 행)|mechanisms|appendix(전문가 색인)|full, 한 쪽은 약 2만 5천 자 안이고 next_page 를 page 로 주어 이어 받는다(본문을 자르지 않는다 — 쪽을 다 이으면 그 part 전체다), 둘째 쪽부터는 첫 쪽 응답의 version 을 주면 그사이 새 판이 서도 report_version_moved 로 알려 다른 판의 쪽이 섞이지 않는다, 판이 없으면 report_absent(웹 화면이나 REST 로 만든다)."""
     def report(key: str, *, owner_sub: str) -> dict:
         meta, body = routes.report_source(key, owner_sub=owner_sub)
@@ -1016,13 +1102,13 @@ def risk_get_report(target_key: Annotated[str, Field(description=_A_TARGET_KEY)]
 
 # ================================================================ ECAD 보드(ODB 허브 — 포털 docs/design-risk-review/ecad-1031 ER-01)
 # 과제의 ECAD 보드는 사람이 고른다 — 찾기는 find_job 후보를 보일 뿐이고, 붙이기는 그 job_id 가 find_job 에 있을 때만 적는다.
-@mcp.tool()
+@mcp.tool(annotations=_READ_WORLD)
 async def risk_find_ecad_boards(query: Annotated[str, Field(description=_A_ECAD_QUERY)]) -> dict:
     """ECAD 보드 찾기(읽기 전용) — ODB 허브 find_job(과제 · 모델 · 파일 이름이나 job_id)의 후보(job_id · project · model · board_type · revision · 이름 · 파일 · 올린 시각, 최대 10개 · truncated)를 준다, 같은 모델의 다른 판이 함께 나올 수 있으니 후보를 사용자에게 보이고 사용자가 고른 job_id 로 risk_set_ecad_board 를 부른다(모델 이름만으로 고르지 않는다), 게이트웨이 위임으로 확인된 신원의 등록된 포털 PAT 로만 찾는다(박스 읽기 PAT 로 내려가지 않는다 — 없거나 곧 끝나면 ecad_pat_absent)."""
     return await _entry(entry.find_ecad_boards, query=query)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False, destructive=True, world=True))
 async def risk_set_ecad_board(project_id: Annotated[str, Field(description=_A_PROJECT_ID)],
                               odb_job_id: Annotated[str | None, Field(description=_A_ECAD_JOB_ID)]) -> dict:
     """과제에 ECAD 보드 붙이기 · 바꾸기 · 떼기 — 쓰기: risk_find_ecad_boards 의 후보를 사용자에게 보이고 사용자가 고른 job_id 와 과제를 확인한 뒤 부른다, 그 job_id 가 find_job 에 실제로 있을 때만 붙이고(없으면 ecad_board_not_found — 확인과 이후 캡처는 그 사람의 포털 PAT 로만 하고 없거나 곧 끝나면 ecad_pat_absent) odb_job_id=null 이면 뗀다, 카드는 과제마다 한 장이라 다른 보드를 주면 바꾼다(감사 한 줄), 이미 동결된 스냅샷은 그대로이고 다음 risk_capture_snapshot 부터 보드 · 적층 · 분류된 부품을 읽는다(부품 좌표 · 넷은 아직 없다 — 표지로 남는다)."""
@@ -1033,7 +1119,7 @@ async def risk_set_ecad_board(project_id: Annotated[str, Field(description=_A_PR
 # 과제에 SP 허브 과제 key · 차수를 단다 — 포털 과제 보기가 (과제, 차수) 칸에 이 과제를 싣는다. key 는 앱이 그 사람의 PAT 로 부른 풀이의 결과
 # 행에서만 적는다(웹 PUT /api/projects/{id}/sp-subject 와 같은 함수). 이름이 risk_ 로 시작한다 — 리스크 심사 좌석에는 닿지 않는다(D-18 — 엔진이
 # 리스크 앱 도구를 이름으로 막는다).
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False, destructive=True, world=True))
 async def risk_set_project_subject(project_id: Annotated[str, Field(description=_A_PROJECT_ID)],
                                    sp_task: Annotated[str | None, Field(description=_A_SP_TASK)],
                                    round: Annotated[str | None, Field(description=_A_ROUND)] = None) -> dict:  # noqa: A002
@@ -1041,10 +1127,10 @@ async def risk_set_project_subject(project_id: Annotated[str, Field(description=
     return await _entry(entry.set_project_subject, project_id=project_id, sp_task=sp_task, round=round)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 def risk_find_projects_by_subject(sp_task: Annotated[str | None, Field(description=_A_FIND_SP_TASK)] = None,
                                   round: Annotated[str | None, Field(description=_A_FIND_ROUND)] = None,  # noqa: A002
-                                  artifact_kind: Annotated[str | None, Field(description=_A_ARTIFACT_KIND)] = None,
+                                  artifact_kind: Annotated[str | None, Field(description=_A_ARTIFACT_KIND, json_schema_extra=_enum(tuple(routes.SUBJECT_ARTIFACTS), optional=True))] = None,
                                   artifact_id: Annotated[str | None, Field(description=_A_ARTIFACT_ID)] = None,
                                   limit: Annotated[int, Field(description=_A_FIND_LIMIT)] = routes.SUBJECT_LIMIT_DEFAULT,
                                   offset: Annotated[int, Field(description=_A_NEXT_OFFSET)] = 0) -> dict:
@@ -1063,7 +1149,7 @@ def risk_find_projects_by_subject(sp_task: Annotated[str | None, Field(descripti
 # 항목 · refdes · 넷 · 보드 좌표를 MCAD 점 · 몸체 · 단면 둘로(평면마다 F1 section_pair_view 에 그대로 부를 인자 f1.calls). 보드 ↔ CAD 변환은 과제마다 (보드, CAD 과제)
 # 쌍으로 등록하고 적을 때 이 박스에서 검증한다. 넷 다 위임으로 확인된 신원의 등록된 포털 PAT 로 ODB 허브 · StepForge 를 읽는다(박스 PAT 로 내려가지
 # 않는다). 이름이 risk_ 로 시작한다 — 리스크 심사 좌석에는 닿지 않는다(D-18 — 엔진 _risk_designated_refusal 의 app 갈래가 이름으로 닫는다).
-@mcp.tool()
+@mcp.tool(annotations=_READ_WORLD)
 async def risk_locate_for_section(project_id: Annotated[str, Field(description=_A_PROJECT_ID)],
                                   finding_id: Annotated[str | None, Field(description=_A_LOC_FINDING)] = None,
                                   target_key: Annotated[str | None, Field(description=_A_LOC_TARGET)] = None,
@@ -1081,7 +1167,7 @@ async def risk_locate_for_section(project_id: Annotated[str, Field(description=_
                                         stepforge_project_id=stepforge_project_id))
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ_WORLD)
 async def risk_propose_board_transform(project_id: Annotated[str, Field(description=_A_PROJECT_ID)],
                                        odb_job_id: Annotated[str | None, Field(description=_A_LOC_ODB)] = None,
                                        stepforge_project_id: Annotated[str | None, Field(description=_A_LOC_CAD)] = None,
@@ -1091,7 +1177,7 @@ async def risk_propose_board_transform(project_id: Annotated[str, Field(descript
                         stepforge_project_id=stepforge_project_id, board_body=board_body)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False, destructive=True, world=True))
 async def risk_set_board_transform(project_id: Annotated[str, Field(description=_A_PROJECT_ID)],
                                    remove: Annotated[StrictBool, Field(description=_A_TF_REMOVE)] = False,
                                    odb_job_id: Annotated[str | None, Field(description=_A_LOC_ODB)] = None,
@@ -1101,8 +1187,8 @@ async def risk_set_board_transform(project_id: Annotated[str, Field(description=
                                    mirror_y: Annotated[StrictBool | None, Field(description=_A_TF_MIRROR_Y)] = None,
                                    offset_x: Annotated[float | None, Field(description=_A_TF_OFFSET_X)] = None,
                                    offset_y: Annotated[float | None, Field(description=_A_TF_OFFSET_Y)] = None,
-                                   top_face: Annotated[str | None, Field(description=_A_TF_FACE)] = None,
-                                   source: Annotated[str, Field(description=_A_TF_SOURCE)] = "manual",
+                                   top_face: Annotated[str | None, Field(description=_A_TF_FACE, json_schema_extra=_enum(board_transform_module.FACES, optional=True))] = None,
+                                   source: Annotated[str, Field(description=_A_TF_SOURCE, json_schema_extra=_enum(routes.TRANSFORM_SOURCES))] = "manual",
                                    force: Annotated[StrictBool, Field(description=_A_TF_FORCE)] = False,
                                    reason: Annotated[str | None, Field(description=_A_TF_REASON)] = None) -> dict:
     """보드 ↔ CAD 변환 적기 · 바꾸기 · 떼기 — 쓰기: 어느 과제의 어느 (보드, CAD 과제)에 어떤 식(뒤집기 · 원점 mm · 면)을 적을지 사용자에게 보이고 확인한 뒤 부른다, 적기 전에 이 박스에서 그 사람의 PAT 로 ODB 외곽 · 고정홀과 CAD 보드 몸체를 읽어 검증하고(손대칭 · 평면 · 크기 · 자리 · 구멍 · 뒤집기 모호함, 상한 0.5 mm) 못 지나면 transform_unverified(까닭 · 오차)로 적지 않는다 — force=true 와 reason 으로만 적고(status forced) 감사에 남는다, remove=true 면 뗀다, 과제 주인 · 편집자만 한다."""
@@ -1112,10 +1198,10 @@ async def risk_set_board_transform(project_id: Annotated[str, Field(description=
                         reason=reason)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False, destructive=True))
 async def risk_set_item_location(project_id: Annotated[str, Field(description=_A_PROJECT_ID)],
                                  part: Annotated[str | None, Field(description=_A_ITEM_PART)],
-                                 point: Annotated[dict | None, Field(description=_A_ITEM_POINT)],
+                                 point: Annotated[dict | None, Field(description=_A_ITEM_POINT, json_schema_extra=_X_ITEM_POINT)],
                                  finding_id: Annotated[str | None, Field(description=_A_ITEM_FINDING)] = None,
                                  target_key: Annotated[str | None, Field(description=_A_LOC_TARGET)] = None,
                                  cluster_key: Annotated[str | None, Field(description=_A_LOC_CLUSTER)] = None) -> dict:
@@ -1147,6 +1233,32 @@ _A_EXPORT_FMT = f"내보낼 꼴 — {' · '.join(ledger_module.EXPORT_FORMATS)}(
 _A_LEDGER_OFFSET = f"건너뛸 행 수(0부터) — 앞 응답의 next_offset 을 준다. 한 쪽은 MCP 결과 상한({MCP_RESULT_CHARS:,}자) 안이다."
 _A_EXPORT_RAW = ("참이면 csv 글 칸을 원장 그대로 낸다(원본 판정표와 바이트까지 견줄 때만 — 수식으로 읽힐 칸을 막지 않는다). 거짓(기본)이면 =, +, @ 로 "
                  "시작하거나 - 뒤가 수가 아닌 글 칸 앞에 ' 를 붙인다. json 에는 쓰지 않는다.")
+_X_LEDGER_BODY = {"properties": {
+    "columns": {"type": "array", "description": "kind=columns — 칸 정의 [{name, order, grade?, sp_key?, axis?, figure?}](칸 이름에 판정 낱말을 쓰면 422).",
+                "items": {"type": "object", "additionalProperties": True, "properties": {
+                    "name": {"type": "string", "description": "칸 이름."},
+                    "order": {"type": "integer", "description": "칸 차례."},
+                    "grade": {"description": "등급 칸인가(선택)."},
+                    "sp_key": {"description": "SP 사전 키 칸인가(선택)."},
+                    "axis": {"description": "표기 축(선택 — risk_taxonomy(part='labels') 의 축)."},
+                    "figure": {"description": "그림 칸인가(선택)."}}}},
+    "notice": {"type": "string", "description": "kind=columns 선택 — 내보내기 첫 줄 보안 문구."},
+    "code_label": {"type": "string", "description": "kind=columns 선택 — 코드 칸의 머리 이름."},
+    "keys": {"type": "array", "description": "kind=facts — [{key, from}](from 은 원장 칸 · @code · @version · @sources · @figures · @numbers · null).",
+             "items": {"type": "object", "additionalProperties": True, "properties": {
+                 "key": {"type": "string", "description": "facts 키."},
+                 "from": {"description": "값을 가져올 원장 칸 · @code · @version · @sources · @figures · @numbers · null."}}}},
+    "fields": {"type": "object", "description": "kind=decision_map — {결정 칸 경로: 원장 칸}."},
+    "code_field": {"type": "string", "description": "kind=decision_map 선택 — 결정 항목 안에서 원장 코드를 쥔 경로(기본 code)."},
+    "items": {"description": "kind=decision_map 선택 — risk_spec 의 항목 목록 경로(기본 ['findings'])."}}}
+_X_LAYER_ROWS = {"examples": [{"R-001": {"등급": "A", "메모": None}}]}       # 열쇠가 원장 코드라 칸 이름을 미리 적을 수 없다 — 예만 싣는다
+_X_BUILD_LAYERS = {"items": {"anyOf": [
+    {"type": "string", "description": "risk_ledger_put_layer 의 layer_id."},
+    {"type": "object", "additionalProperties": True, "description": "그 자리에서 쌓을 층.", "properties": {
+        "name": {"type": "string", "description": "층 이름."},
+        "order": {"type": "integer", "description": "덮는 차례."},
+        "rows": {"type": "object", "description": "덮을 값 {코드: {칸: 값}}."},
+        "source_file": {"description": "원천 파일 이름(선택)."}}}]}}
 
 
 def _actor() -> str:
@@ -1218,7 +1330,7 @@ def _cite_brief(cite: Any) -> Any:
     return {**cite, "scope": scope}
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 async def risk_ledger_overview(target_key: Annotated[str, Field(description=_A_TARGET_KEY)]) -> dict:
     """판정표 원장 한눈(읽기 전용) — 틀 종류별 판(columns · facts · decision_map) · 판정표 판 목록(기준 판 · 칸 정의 판 · 행 수 · 등급 바뀐 코드 수) · 판에 아직 쓰지 않은 층(used false) · 근거 묶음 · 숫자 원장 수 · 최근 내보내기를 준다(판 · 층 · 묶음 목록은 가장 새 200개까지이고 — 와이어에 맞게 더 줄일 때도 옛 것부터 버린다 — 줄였으면 <칸>_total 과 버린 옛 것의 수 <칸>_older_omitted, 전부는 REST), 판정표 도구의 시작이다(칸 정의가 없으면 risk_ledger_put_template(kind='columns') 부터), 그 대상의 구성원만 읽는다(조직 공개로 열리지 않는다)."""
     return await _member_read(lambda key, owner, _email: _cap_lists(ledger_routes.overview_payload(key, owner_sub=owner),
@@ -1226,27 +1338,27 @@ async def risk_ledger_overview(target_key: Annotated[str, Field(description=_A_T
                                                                     fits=_wire_fits), target_key)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False))
 async def risk_ledger_put_template(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
-                                   kind: Annotated[str, Field(description=_A_LEDGER_KIND)],
-                                   body: Annotated[dict, Field(description=_A_LEDGER_BODY)]) -> dict:
+                                   kind: Annotated[str, Field(description=_A_LEDGER_KIND, json_schema_extra=_enum(ledger_module.TEMPLATE_KINDS))],
+                                   body: Annotated[dict, Field(description=_A_LEDGER_BODY, json_schema_extra=_X_LEDGER_BODY)]) -> dict:
     """판정표 틀 한 판 적기 — 쓰기: 칸 정의(칸 이름 · 차례 · 등급 칸 · SP 사전 키 칸 · 표기 축 · 그림 칸)나 facts 틀 · 결정 칸 대응을 사용자에게 보이고 확인한 뒤 부른다, 과제 고유 칸은 코드가 아니라 이 틀로만 들어간다, 같은 몸이면 지금 판을 돌려주고(created false) 다르면 새 판(version 이 하나 오른다)이다, 칸 이름에 판정 낱말(FAIL · 치명 따위)이 들면 422 다(좌석이 칸 이름을 판정으로 인용한다), 대상의 편집자 이상만 한다."""
     return await _entry(ledger_entry.put_template, target_key=target_key, kind=kind, body=body)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False))
 async def risk_ledger_put_layer(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
                                 name: Annotated[str, Field(description=_A_LAYER_NAME)],
                                 order: Annotated[int, Field(description=_A_LAYER_ORDER)],
-                                rows: Annotated[dict, Field(description=_A_LAYER_ROWS)],
+                                rows: Annotated[dict, Field(description=_A_LAYER_ROWS, json_schema_extra=_X_LAYER_ROWS)],
                                 source_file: Annotated[str | None, Field(description=_A_LAYER_SOURCE)] = None) -> dict:
     """덮어쓰기 층 하나 쌓기 — 쓰기: 어떤 행 · 칸을 어떤 차례로 덮을지 사용자에게 확인한 뒤 부른다, 판은 아직 바뀌지 않고 risk_ledger_build 가 층 차례대로 덮는다, 칸 정의에 없는 칸은 ledger_unknown_columns(422)다, 같은 (이름 · 차례 · 원천 · 행)이면 그 층을 돌려준다(created false), 답의 layer_id 를 risk_ledger_build 의 layers 에 준다, 대상의 편집자 이상만 한다."""
     return await _entry(ledger_entry.put_layer, target_key=target_key, name=name, order=order, rows=rows, source_file=source_file)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False))
 async def risk_ledger_build(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
-                            layers: Annotated[list, Field(description=_A_BUILD_LAYERS)],
+                            layers: Annotated[list, Field(description=_A_BUILD_LAYERS, json_schema_extra=_X_BUILD_LAYERS)],
                             base_version: Annotated[int | None, Field(description=_A_BUILD_BASE)] = None,
                             colset_version: Annotated[int | None, Field(description=_A_BUILD_COLSET)] = None) -> dict:
     """판정표 판 짓기 — 쓰기: 기준 판과 덮을 층 차례를 사용자에게 보이고 확인한 뒤 부른다, 층을 order 차례로 덮어(같은 칸이면 뒤 층이 이긴다) 새 판을 세우고 덮은 칸마다 그 앞 값을 남긴다, 답은 판 번호 · 행 수(행으로 센다 — 파일 줄이 아니다) · 층마다 덮은 칸 · 바뀐 칸 · 새 코드 수 · 등급이 바뀐 코드(두 판에 다 있는 코드)다, 같은 (기준 판 · 층 · 칸 정의 판)이면 지은 판을 돌려준다(created false), 대상의 편집자 이상만 한다."""
@@ -1254,7 +1366,7 @@ async def risk_ledger_build(target_key: Annotated[str, Field(description=_A_TARG
                         colset_version=colset_version)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 async def risk_ledger_diff(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
                            version: Annotated[int, Field(description=_A_LEDGER_VERSION)],
                            base: Annotated[int | None, Field(description=_A_DIFF_BASE)] = None,
@@ -1278,10 +1390,10 @@ async def risk_ledger_diff(target_key: Annotated[str, Field(description=_A_TARGE
     return await _member_read(call, target_key)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 async def risk_ledger_export(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
                              version: Annotated[int | None, Field(description=_A_LEDGER_VERSION_OPT)] = None,
-                             fmt: Annotated[str, Field(description=_A_EXPORT_FMT)] = "json",
+                             fmt: Annotated[str, Field(description=_A_EXPORT_FMT, json_schema_extra=_enum(ledger_module.EXPORT_FORMATS))] = "json",
                              offset: Annotated[int, Field(description=_A_LEDGER_OFFSET)] = 0,
                              raw: Annotated[StrictBool, Field(description=_A_EXPORT_RAW)] = False) -> dict:
     """판정표 판 내보내기(읽기 · 기록 한 줄) — csv(text 의 첫 줄이 보안 문구 · 둘째 줄이 칸 머리 · 이어 코드 차례의 행) 또는 json(table 의 첫 칸 notice · columns · rows)이고 값은 원장 그대로다(표기 규칙을 입히지 않는다 — csv 는 수식으로 읽힐 글 칸 앞에 ' 를 붙이고 그 수를 formula_guarded 에 적는다, raw=true 면 붙이지 않는다), 행은 와이어 상한 안에서 쪽으로 주어 남으면 next_offset 을 offset 으로 주고 이어 받는다(쪽마다 보안 문구 · 칸 머리가 앞에 선다), 누가 어느 판을 냈는지 내보내기 기록(export_id)이 남는다, 그 대상의 구성원만 읽는다."""
@@ -1306,11 +1418,15 @@ _A_BUNDLE_MASK = ("늘 참이다 — 묶음은 칸 값의 개인정보 꼴(메�
 _A_BUNDLE_ID = "근거 묶음 id(eb_… — risk_build_evidence_bundle 응답의 bundle_id · risk_ledger_overview 의 bundles[].bundle_id)."
 _A_BUNDLE_OFFSET = (f"비우면 evidence 전부를 한 번에 준다(엔진 · deliberate_start 에 그대로 넣는 길 — contracts §1). 숫자를 주면 그 항목(0부터)부터 "
                     f"MCP 결과 상한({MCP_RESULT_CHARS:,}자) 안의 쪽이고 남으면 next_offset 이다(Claude 에서 직접 읽을 때).")
+_X_BUNDLE_TEMPLATE = {"properties": {
+    "name": {"type": "string", "description": "묶음 틀 이름."},
+    "caps": {"type": "object", "description": "{칸 이름: 그 칸 항목 글 전체의 상한(자)} — 칸은 칸 정의에 등록된 이름만(그 밖은 bundle_unknown_fields 422)."},
+    "total_cap": {"description": "합 상한(자) — 틀 차례로 채우며 남은 만큼만 다음 칸에 준다."}}}
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False))
 async def risk_build_evidence_bundle(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
-                                     template: Annotated[dict, Field(description=_A_BUNDLE_TEMPLATE)],
+                                     template: Annotated[dict, Field(description=_A_BUNDLE_TEMPLATE, json_schema_extra=_X_BUNDLE_TEMPLATE)],
                                      version: Annotated[int | None, Field(description=_A_BUNDLE_VERSION)] = None,
                                      codes: Annotated[list[str] | None, Field(description=_A_BUNDLE_CODES)] = None,
                                      mask: Annotated[StrictBool, Field(description=_A_BUNDLE_MASK)] = True) -> dict:
@@ -1318,7 +1434,7 @@ async def risk_build_evidence_bundle(target_key: Annotated[str, Field(descriptio
     return await _entry(ledger_entry.build_bundle, target_key=target_key, template=template, version=version, codes=codes, mask=mask)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 async def risk_get_evidence_bundle(bundle_id: Annotated[str, Field(description=_A_BUNDLE_ID)],
                                    offset: Annotated[int | None, Field(description=_A_BUNDLE_OFFSET)] = None) -> dict:
     """근거 묶음 받기(읽기 전용) — {bundle_id, target_key, version, fingerprint, cite, evidence} 이고 evidence 를 고치지 않고 deliberate_start(evidence=…) 에 넣는다(지문은 sha256(json.dumps(evidence, ensure_ascii=False, sort_keys=True, separators=(",", ":"))) — 받는 쪽이 다시 재어 같은지 본다), 묶음의 개인정보는 이 앱이 이미 가렸다(늘 가린다), 묶음이 커서 Claude 에서 직접 읽으면 offset 으로 쪽을 받는다(그때는 그 쪽의 항목만이라 지문을 다시 재지 않고 cite.scope 의 코드는 수만 싣는다), 그 대상의 구성원만 연다(REST 와 같은 문 — 조직 공개로 열리지 않고, 남 · 없는 묶음은 같은 404)."""
@@ -1345,7 +1461,7 @@ async def risk_get_evidence_bundle(bundle_id: Annotated[str, Field(description=_
 _A_PROV_SNAPSHOT = "볼 스냅샷 id — 비우면 그 과제의 가장 새 스냅샷이다(스냅샷이 없으면 원천 카드만 본다). 그 과제의 스냅샷이 아니면 404 다."
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 def risk_get_provenance(project_id: Annotated[str, Field(description=_A_PROJECT_ID)],
                         snapshot_id: Annotated[str | None, Field(description=_A_PROV_SNAPSHOT)] = None) -> dict:
     """원천의 출처 표지(읽기 전용) — mcad(StepForge 과제 id · 이름 · 검출 잡 · 단계 신호 · 앱 판) · dyna(앱 키 — 게이트웨이 list_tool_apps 이름 · 환경 env — 게이트웨이 낱말 dev · prod · unknown · 덱 파일 · 읽은 요소 수 · 덱 파트 수와 요소가 있는 파트 수) · ecad(ODB job_id · 보드 이름 · revision)를 앱이 실제로 가진 값만 싣고, 원천 앱이 내지 않는 칸(StepForge 단계 · 판, 덱에 적힌 요소 수 · 덱 판)은 null 과 unknown 의 까닭, 그 앱이 내줘야 할 것은 needs 다, warnings 는 이른 사본(검출 흔적 없음 · 계면 0) · 빈 앱 키 · 옛 앱 키 · 운영 아닌 env · 요소 없는 파트 · 판 불일치이고 checks 는 검사마다 ok · warn · unknown 이다, 좌석 · 사람이 MCAD 를 null 로 읽거나 개발 박스의 덱을 운영으로 읽기 전에 본다."""
@@ -1364,14 +1480,23 @@ _A_DEC_MAP_VERSION = "등록된 decision_map 틀의 판 — 비우면 가장 새
 _A_DEC_VERSION = "앞 값을 견줄 판정표 판 — 비우면 가장 새 판이다(판이 없으면 앞 값이 모두 빈 칸이다)."
 _A_DEC_LAYER_NAME = f"쌓을 층 이름(최대 {ledger_module.NAME_MAX}자) — 비우면 '결정 반영 <job_id 또는 입력 종류>' 다."
 _A_DEC_LAYER_ORDER = "쌓을 층의 차례 — 비우면 이 대상 층 가운데 가장 큰 차례 + 10 이다(가장 늦게 덮는다)."
+_X_DEC_JSON = {"properties": {
+    "decision_json": {"type": "object", "description": "deliberate_result(view='decision_json') 답 전체를 줄 때의 안쪽 결정 — {risk_spec, votes, cites}."},
+    "risk_spec": {"description": "의장 결정의 risk_spec 객체(항목 목록 findings 와 칸)."},
+    "votes": {"description": "표결 — {tally: {…}}. 합의 문장 대조(consistency)에 쓴다."},
+    "cites": {"description": "근거 인용 수 · 목록."}}}
+_X_DEC_MAPPING = {"properties": {
+    "fields": {"type": "object", "description": "{결정 칸 경로: 원장 칸}."},
+    "code_field": {"type": "string", "description": "결정 항목 안에서 원장 코드를 쥔 경로(기본 code)."},
+    "items": {"description": "risk_spec 의 항목 목록 경로(기본 ['findings'])."}}}
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False, idempotent=False, world=True))
 async def risk_ledger_apply_decision(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
-                                     decision_json: Annotated[dict | None, Field(description=_A_DEC_JSON)] = None,
+                                     decision_json: Annotated[dict | None, Field(description=_A_DEC_JSON, json_schema_extra=_X_DEC_JSON)] = None,
                                      decision_text: Annotated[str | None, Field(description=_A_DEC_TEXT)] = None,
                                      job_id: Annotated[str | None, Field(description=_A_DEC_JOB)] = None,
-                                     mapping: Annotated[dict | None, Field(description=_A_DEC_MAPPING)] = None,
+                                     mapping: Annotated[dict | None, Field(description=_A_DEC_MAPPING, json_schema_extra=_X_DEC_MAPPING)] = None,
                                      mapping_version: Annotated[int | None, Field(description=_A_DEC_MAP_VERSION)] = None,
                                      version: Annotated[int | None, Field(description=_A_DEC_VERSION)] = None,
                                      layer_name: Annotated[str | None, Field(description=_A_DEC_LAYER_NAME)] = None,
@@ -1390,17 +1515,33 @@ _A_FORBIDDEN = (f"금지값 목록(최대 {ledger_numbers_module.FORBIDDEN_MAX:,
 _A_CHECK_TEXT = "점검할 글(결정문 · 보고서 초안 따위) — bundle_id 와 함께 주지 않는다. 줄마다 그 줄에 나온 원장 코드를 금지값의 코드로 본다."
 _A_CHECK_BUNDLE = "점검할 근거 묶음 id(eb_ … — 그 대상의 묶음만) — 칸 항목의 'R-001 | 값' 줄은 그 줄의 코드를 안다. text 와 함께 주지 않는다."
 _A_CHECK_CODE = "모든 줄을 이 코드의 글로 보고 금지값을 견준다 — 비우면 줄마다 그 줄의 코드다."
+_X_NUMBERS = _items(
+    typed=False,
+    name={"type": "string", "description": "수의 이름 — (name, revision)이 겹치면 422."},
+    value={"type": "number", "description": "값(수)."},
+    unit={"description": "단위(선택 — MPa · mm · s 따위)."},
+    definition={"description": "정의(선택)."},
+    revision={"description": "리비전(선택)."},
+    source_file={"description": "출처 파일(선택)."},
+    line={"description": "출처 줄(선택)."},
+    metric_key={"description": "지표 키(선택 — MET-STRESS 꼴)."})
+_X_FORBIDDEN = _items(
+    typed=False,
+    code={"type": "string", "description": "원장 코드 또는 '*'(모든 코드)."},
+    value={"description": "쓰면 안 되는 값."},
+    unit={"description": "단위(선택)."},
+    reason={"type": "string", "description": "까닭(필수)."})
 
 
-@mcp.tool()
+@mcp.tool(annotations=_ann(read=False, destructive=True))
 async def risk_numbers_put(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
-                           numbers: Annotated[list, Field(description=_A_NUMBERS)],
-                           forbidden: Annotated[list | None, Field(description=_A_FORBIDDEN)] = None) -> dict:
+                           numbers: Annotated[list, Field(description=_A_NUMBERS, json_schema_extra=_X_NUMBERS)],
+                           forbidden: Annotated[list | None, Field(description=_A_FORBIDDEN, json_schema_extra=_X_FORBIDDEN)] = None) -> dict:
     """숫자 원장 · 금지값 적기 — 쓰기: 어떤 수(이름 · 값 · 단위 · 정의 · 리비전 · 출처 파일 · 줄 · 지표 키)와 코드별 금지값(까닭 필수)을 적을지 사용자에게 보이고 확인한 뒤 부른다, 그 대상의 원장을 통째로 갈아 쓰고 같은 몸이면 바꾸지 않는다(changed false), 대상의 편집자 이상만 한다."""
     return await _entry(ledger_entry.put_numbers, target_key=target_key, numbers=numbers, forbidden=forbidden)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 async def risk_numbers_check(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
                              text: Annotated[str | None, Field(description=_A_CHECK_TEXT)] = None,
                              bundle_id: Annotated[str | None, Field(description=_A_CHECK_BUNDLE)] = None,
@@ -1432,7 +1573,7 @@ _A_FACTS_VERSION = "facts 틀의 판 — 비우면 가장 새 판이다(틀이 �
 _A_RB_OFFSET = f"건너뛸 코드 수(0부터) — 앞 응답의 next_offset 을 준다. facts 는 MCP 결과 상한({MCP_RESULT_CHARS:,}자) 안의 쪽이다."
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ)
 async def risk_export_report_bundle(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
                                     version: Annotated[int | None, Field(description=_A_LEDGER_VERSION_OPT)] = None,
                                     template_version: Annotated[int | None, Field(description=_A_FACTS_VERSION)] = None,
@@ -1496,9 +1637,9 @@ async def risk_report_ra_material(target_key: Annotated[str, Field(description=_
 
 async def risk_report_ra_record(target_key: Annotated[str, Field(description=_A_TARGET_KEY)],
                                 report_uid: Annotated[str, Field(description=_A_RA_REPORT_UID)],
-                                report_id: Annotated[int | None, Field(description=_A_RA_REPORT_ID)] = None,
+                                report_id: Annotated[int | None, Field(description=_A_RA_REPORT_ID, json_schema_extra={"minimum": 1})] = None,
                                 url: Annotated[str | None, Field(description=_A_RA_URL)] = None,
-                                pages_sent: Annotated[int | None, Field(description=_A_RA_PAGES_SENT)] = None,
+                                pages_sent: Annotated[int | None, Field(description=_A_RA_PAGES_SENT, json_schema_extra={"minimum": 0})] = None,
                                 error_reason: Annotated[str | None, Field(description=_A_RA_ERROR_REASON)] = None,
                                 error_text: Annotated[str | None, Field(description=_A_RA_ERROR_TEXT)] = None,
                                 outcome_unknown: Annotated[StrictBool, Field(description=_A_RA_UNKNOWN)] = False) -> dict:
@@ -1511,6 +1652,11 @@ SWITCHED_TOOLS: tuple[tuple[str, Any, Any], ...] = (
     ("risk_report_ra_material", risk_report_ra_material, config.ra_report_draft_enabled),
     ("risk_report_ra_record", risk_report_ra_record, config.ra_report_draft_enabled),
 )
+# 스위치 뒤 도구의 표지 — 둘 다 원장을 쓴다(재료 받기는 판에 「보내는 중」 을 잡고 적기는 결과를 적는다). RA 에 쓰는 것은 포털이라 바깥은 아니다.
+SWITCHED_ANNOTATIONS: dict[str, ToolAnnotations] = {
+    "risk_report_ra_material": _ann(read=False, idempotent=False),
+    "risk_report_ra_record": _ann(read=False),
+}
 
 
 def switched_tools(cfg: Any = None) -> list[str]:
@@ -1523,7 +1669,7 @@ def register_switched_tools(server: FastMCP, cfg: Any = None) -> list[str]:
     names = switched_tools(cfg)
     for name, fn, _enabled in SWITCHED_TOOLS:
         if name in names:
-            server.tool()(fn)
+            server.tool(annotations=SWITCHED_ANNOTATIONS[name])(fn)
     return names
 
 
