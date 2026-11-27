@@ -1606,7 +1606,7 @@ def _field_evidence_lines(store, ctx, field=None, cap: int = E5_FIELD_CAP) -> li
             lines.append(prefix + field_evidence_line(item, "voc", product_code=codes[0]))
 
     query = scholar_query(store, ctx)
-    papers = field.fetch(store, target_key, owner_sub, "search_scholar", {"q": query}) if query else None
+    papers = field.fetch(store, target_key, owner_sub, "search_scholar", {"query": query}) if query else None   # 웹 리서치의 인자 이름은 query(q 로 보내 늘 E400 → 「조회 불가」 였다)
     if query and papers is None:
         unreachable.append("search_scholar")
     else:

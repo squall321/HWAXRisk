@@ -498,7 +498,7 @@ def test_adh_search_tools_send_the_documented_arguments():
 
     assert [c["name"] for c in calls] == ["hybrid_search", "tag_search", "agent_search"]
     assert calls[0]["arguments"] == {"q": "요약 앞 300자", "top_k": 5, "tags": ["hwax-risk-review"]}
-    assert calls[1]["arguments"] == {"tags": ["char:intent:thin"], "limit": 20}
+    assert calls[1]["arguments"] == {"tags": "char:intent:thin", "top_k": 20}   # AIDataHub tag_search 의 실제 꼴(쉼표 글 · top_k)
     assert calls[2]["arguments"] == {
         "agent_type": "risk-review-memory", "q": "DV2 요약", "mode": "hybrid",
         "required_tags": ["hwax:expert:mech-housing-structure"],

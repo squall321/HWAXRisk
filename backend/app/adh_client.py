@@ -176,7 +176,8 @@ class AdhClient:
 
     def tag_search(self, tags: Sequence[str], *, limit: int = 20) -> dict:
         """성격 씨앗 태그(`char:…`)로 레코드를 찾는다(§7.3 3단계 후반)."""
-        return self.call_tool("tag_search", {"tags": list(tags), "limit": limit})
+        # AIDataHub tag_search 는 tags 를 쉼표로 가른 글 하나 · 개수는 top_k 로 받는다(목록 · limit 으로 보내면 검증에 걸리거나 말없이 버려졌다)
+        return self.call_tool("tag_search", {"tags": ",".join(str(t).strip() for t in tags if str(t).strip()), "top_k": limit})
 
     def agent_search(self, agent_type: str, q: str, *, mode: str = "hybrid",
                      required_tags: Sequence[str] | None = None, top_k: int = 3,

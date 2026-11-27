@@ -1149,10 +1149,13 @@ def test_the_field_block_renders_voc_and_paper_lines(risk_store):
     """§5.6.1 줄 형식 — voc: 는 카테고리·건수·기간·발췌, paper: 는 제목·초록 발췌."""
     ctx = _field_target(risk_store)
     _character_tag(risk_store)
-    source = field_source.FieldSource(_FieldStub({"get_top_issues": ISSUES, "search_scholar": PAPERS}))
+    stub = _FieldStub({"get_top_issues": ISSUES, "search_scholar": PAPERS})
+    source = field_source.FieldSource(stub)
 
     lines = brief._field_evidence_lines(risk_store, ctx, source)
 
+    scholar = [a for n, a in stub.calls if n == "search_scholar"]
+    assert scholar and set(scholar[0]) == {"query"}, f"웹 리서치 search_scholar 의 필수 인자는 query 다 — {scholar}"
     assert lines[0].startswith("voc:F7-2024#ISS-1 | ")
     assert "n=7" in lines[0] and f"{brief.VOC_WINDOW_DAYS}d" in lines[0]
     assert any(line.startswith("paper:10.1000/abc | ") for line in lines)
