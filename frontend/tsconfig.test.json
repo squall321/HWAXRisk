@@ -58,6 +58,8 @@
     "src/components/SynthReport.tsx",
     "src/api/raPost.ts",
     "src/components/RaPostCard.tsx",
+    "src/api/raDraft.ts",
+    "src/components/RaDraftCard.tsx",
     "src/components/CellGrid.tsx",
     "src/components/SameAsResolver.tsx"
   ]
