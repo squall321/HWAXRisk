@@ -710,7 +710,7 @@ def find_field_item(store, kind: str, key: str, *, product_code: str | None = No
     rows = store.query(
         f"SELECT result_gz, args_json FROM rr_brief_calls WHERE {' AND '.join(where)}"
         " ORDER BY fetched_at DESC", tuple(params))
-    wanted = ("issue_key",) if kind == "voc" else ("record_id", "doi")
+    wanted = ("issue_key",) if kind == "voc" else ("record_id", "doi", "url")   # url — DOI 없는 논문(brief._canon_field_item)
     for row in rows:
         if product_code is not None:
             args = json.loads(row["args_json"]) if row["args_json"] else {}

@@ -1528,6 +1528,7 @@ def rendered_field_items(payload: Any, kind: str) -> list[Mapping[str, Any]]:
     for item in rows:
         if not isinstance(item, Mapping):
             continue
+        item = _canon_field_item(item, kind)
         if kind == "voc":
             if not _s(item.get("issue_key")):
                 continue
@@ -1535,7 +1536,7 @@ def rendered_field_items(payload: Any, kind: str) -> list[Mapping[str, Any]]:
             if cat in seen:
                 continue
             seen.add(cat)
-        elif not (_s(item.get("record_id")) or _s(item.get("doi"))):
+        elif not (_s(item.get("record_id")) or _s(item.get("doi")) or _s(item.get("url"))):
             continue
         out.append(item)
         if len(out) >= (VOC_CATEGORIES if kind == "voc" else PAPER_TOP):
@@ -1561,10 +1562,35 @@ def field_evidence_line(item: Mapping[str, Any], kind: str, *, product_code: str
         excerpt = _field(item.get("text"), _VOC_EXCERPT, "voc")
         return (f"voc:{product_code}#{_s(item.get('issue_key'))} | {cat} | n={_int(item.get('n'))} |"
                 f" {VOC_WINDOW_DAYS}d | {excerpt}")
-    pid = _s(item.get("record_id")) or _s(item.get("doi"))
+    pid = _s(item.get("record_id")) or _s(item.get("doi")) or _s(item.get("url"))
     title = _field(item.get("title"), _PAPER_TITLE, "paper")
     excerpt = _field(item.get("abstract"), _PAPER_EXCERPT, "paper")
     return f"paper:{pid} | {title} | {excerpt}"
+
+
+def _canon_field_item(item: Mapping[str, Any], kind: str) -> Mapping[str, Any]:
+    """실제 도구 답의 항목을 E10 이 읽는 칸으로 맞춘다 — 조립과 인용 해석이 이 함수 하나를 지난다(rendered_field_items).
+
+    plan §5.6.2 가 그린 꼴(`issue_key` · `n` · `text`, `doi` · `abstract`)과 실제 도구의 꼴이 다르다(11-28 대조).
+    - VOC — SignalForge `get_top_issues` 는 이슈가 아니라 주제(카테고리)별 집계 `{category, total_count, negative_rate}` 다.
+      이슈 키가 없어 종전에는 모든 행이 걸러져 VOC 근거가 늘 비었다. 주제가 그 제품 · 기간에서 한 번만 나오므로 주제를 키로
+      쓴다(참조 토큰에 빈칸 · `]` 이 들어가면 인용이 끊기므로 `_` 로 바꾼다). 수는 total_count, 발췌는 부정 비율 한 줄.
+    - 문헌 — WebResearch `search_scholar` 의 항목은 `{title, url, doi, snippet, …}` 다. 발췌는 snippet, DOI 가 없는 논문
+      (arXiv 등)은 url 로 가리킨다.
+    이미 정해진 칸이 있으면 그대로 둔다(옛 꼴 · 시험 꼴).
+    """
+    out = dict(item)
+    if kind == "voc":
+        if not _s(out.get("issue_key")) and _s(out.get("category")):
+            out["issue_key"] = re.sub(r"[\s\]]+", "_", _s(out.get("category")))
+        if out.get("n") is None and out.get("total_count") is not None:
+            out["n"] = out.get("total_count")
+        if not _s(out.get("text")) and out.get("negative_rate") is not None:
+            out["text"] = f"부정 {out.get('negative_rate')}%"
+        return out
+    if not _s(out.get("abstract")) and _s(out.get("snippet")):
+        out["abstract"] = out.get("snippet")
+    return out
 
 
 def _field(value: Any, n: int, kind: str) -> str:
@@ -1598,7 +1624,7 @@ def _field_evidence_lines(store, ctx, field=None, cap: int = E5_FIELD_CAP) -> li
     unreachable: list[str] = []
 
     issues = field.fetch(store, target_key, owner_sub, "get_top_issues",
-                         {"product_code": codes[0], "window_days": VOC_WINDOW_DAYS})
+                         {"product_code": codes[0], "period_days": VOC_WINDOW_DAYS, "top_n": VOC_CATEGORIES})
     if issues is None:
         unreachable.append("get_top_issues")
     else:
@@ -1639,8 +1665,11 @@ def _int(value: Any) -> int | str:
 
 def _rows_of(payload, key: str) -> list:
     """`{key: [...]}` 도 `[...]` 도 받는다(소스 응답 봉투가 갈린다). SignalForge 계약 2단계(81aef78, 11-28)의 목록 봉투
-    `{total, truncated, results}` 도 받는다 — key 칸이 없고 results 가 목록이면 그것이 행이다(없으면 VOC 근거가 소리 없이 빈다)."""
+    `{total, truncated, results}` 도 받는다 — key 칸이 없고 results 가 목록이면 그것이 행이다(없으면 VOC 근거가 소리 없이 빈다).
+    WebResearch 의 공통 봉투는 행이 `data.results` 에 있다 — 봉투째 오면 data 를 먼저 연다(없으면 문헌 근거가 소리 없이 빈다)."""
     if isinstance(payload, Mapping):
+        if key not in payload and "results" not in payload and isinstance(payload.get("data"), Mapping):
+            payload = payload["data"]     # WebResearch 공통 봉투 {ok, data: {status, results}, errors, warnings}
         rows = payload.get(key)
         if rows is None and isinstance(payload.get("results"), list):
             rows = payload.get("results")

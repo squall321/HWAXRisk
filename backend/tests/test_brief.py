@@ -2144,3 +2144,43 @@ def test_SignalForge_목록_봉투_results_도_VOC_근거로_읽는다(risk_stor
     source = field_source.FieldSource(_FieldStub({"get_top_issues": wrapped, "search_scholar": PAPERS}))
     lines = brief._field_evidence_lines(risk_store, ctx, source)
     assert lines[0].startswith("voc:F7-2024#ISS-1 | "), lines
+
+
+# 실제 도구의 답 꼴(11-28 대조) — SignalForge get_top_issues 는 주제별 집계, WebResearch search_scholar 는 공통 봉투 안의 results
+REAL_TOP_ISSUES = {"product_code": "F7-2024", "period_days": 90, "total": 2, "truncated": False,
+                   "results": [{"category": "배터리", "total_count": 41, "negative_rate": 63.4},
+                               {"category": "화면 깨짐", "total_count": 12, "negative_rate": 91.7}]}
+REAL_SCHOLAR = {"ok": True, "errors": [], "warnings": [], "server": {"name": "wr", "version": "x"},
+                "data": {"status": "ok", "note": "", "egress": {"occurred": True},
+                         "results": [{"title": "Thin stack drop", "url": "https://doi.org/10.1000/abc", "date": None,
+                                      "authors": [], "doi": "10.1000/abc", "source": "crossref", "snippet": "hinge stress"},
+                                     {"title": "Hinge fatigue", "url": "https://arxiv.org/abs/2601.00001", "date": None,
+                                      "authors": [], "doi": None, "source": "arxiv", "snippet": "cyclic fold"}]}}
+
+
+def test_실제_SignalForge_주제_집계와_WebResearch_봉투로_E10_줄이_선다(risk_store):
+    """plan §5.6.2 가 그린 꼴(issue_key · papers)과 실제 답이 달라 E10 이 늘 비었다 — 실제 꼴로 줄이 서고 인용이 풀려야 한다."""
+    ctx = _field_target(risk_store)
+    _character_tag(risk_store)
+    stub = _FieldStub({"get_top_issues": REAL_TOP_ISSUES, "search_scholar": REAL_SCHOLAR})
+    lines = brief._field_evidence_lines(risk_store, ctx, field_source.FieldSource(stub))
+
+    assert lines[0].startswith("voc:F7-2024#배터리 | ") and "n=41" in lines[0] and "부정 63.4%" in lines[0], lines
+    assert lines[1].startswith("voc:F7-2024#화면_깨짐 | "), "참조 토큰에 빈칸이 들어가면 인용이 끊긴다"
+    assert any(ln.startswith("paper:10.1000/abc | ") for ln in lines), lines
+    assert any(ln.startswith("paper:https://arxiv.org/abs/2601.00001 | ") for ln in lines), "DOI 없는 논문은 url 로"
+    assert not any(ln.startswith("[조회 불가") for ln in lines)
+
+    spec = narrative.SpecContext(owner_sub="u@x", store=risk_store, target_key="snap:S1")
+    assert spec.field_evidence("voc", "화면_깨짐", "F7-2024") is not None
+    assert spec.field_evidence("paper", "https://arxiv.org/abs/2601.00001") is not None
+    assert spec.field_evidence("voc", "배터리", "OTHER-99") is None
+
+
+def test_get_top_issues_는_실제_인자_이름으로_90일_상위_셋을_묻는다(risk_store):
+    """SignalForge 의 인자는 period_days · top_n 이다 — window_days 는 SDK 1.x 가 말없이 버려 기본 30일 · 10개로 돌았다."""
+    ctx = _field_target(risk_store)
+    stub = _FieldStub({"get_top_issues": REAL_TOP_ISSUES}, boom=["search_scholar"])
+    brief._field_evidence_lines(risk_store, ctx, field_source.FieldSource(stub))
+    args = dict(stub.calls)["get_top_issues"]
+    assert args == {"product_code": "F7-2024", "period_days": 90, "top_n": 3}
