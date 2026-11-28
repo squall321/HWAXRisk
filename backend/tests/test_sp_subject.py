@@ -25,7 +25,7 @@ import httpx
 import pytest
 
 import app.mcp_server as srv
-from app import config, identity, routes, sp_subject
+from app import config, identity, routes, runner, sp_subject
 from app.common import now_epoch
 from app.errors import AppError
 from tests import factories
@@ -204,6 +204,9 @@ def box(risk_store, monkeypatch) -> Box:
         raise AssertionError("이 시험의 경로는 비동기 HTTP 를 쓰지 않는다")
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", _no_async)
+    # 앞 시험이 남긴 러너 스레드의 PAT 폐기 목록 폴링(포털 경로)이 위 대역에 섞여 seen 이 비지 않던 것(전체 회귀에서 가끔) — 그 폴링은 이 시험의
+    # 대상이 아니므로 러너가 마련한 시험 자리로 돌린다(게이트웨이 호출은 그대로 대역이 받는다).
+    monkeypatch.setattr(runner, "_revoked_transport", httpx.MockTransport(lambda _r: httpx.Response(200, json={"revoked": []})))
     monkeypatch.setattr(config, "load_secrets", lambda *_a, **_k: {"HWAXRISK_PORTAL_PAT": BOX_PAT})
     monkeypatch.setattr(routes, "get_store", lambda: risk_store)
     for email in (OWNER, EDITOR, VIEWER, STRANGER):
