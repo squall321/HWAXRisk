@@ -78,7 +78,7 @@
   (게이트웨이 위임으로 확인된 그 패널 소유자)에게만 열고 그 밖은 동결·패널 품질 쓰기 전에 `delegation_required`·`E404` 다(RV-1).
 - 게이트웨이 경유 호출도 **사용자 신원으로 온다**(2026-09-07). `POST /api/auth/sso` 가 공유 시크릿
   (`secrets.env` 의 `HWAXRISK_HEAX_GATEWAY_SECRET`, 없으면 404)을 받고 이메일·만료만 담은 무상태 HMAC 단언
-  `rrsso_…`(기본 900 s)을 내주며, 게이트웨이는 그것을 `X-Heax-Sso-Assertion` 헤더로 실어 부른다.
+  `rrsso_…`(기본 2700 s — 게이트웨이 호출 한도 2400 s 보다 길게, RK-11)을 내주며, 게이트웨이는 그것을 `X-Heax-Sso-Assertion` 헤더로 실어 부른다.
   Authorization 은 Caddy `forward_auth` 통과용 heax 서비스 토큰이라 비워둘 수 없어 헤더를 따로 쓴다.
   `identity.current` 는 그 헤더를 먼저 보고 **서명만** 검증한다(heax 되묻기 없음) — 신뢰 근거가 헤더 위치가 아니라
   서명이라 위조 헤더는 anonymous 로 떨어진다. 역할·부서는 단언에 없으므로 관리자 경로는 SSO 호출자에게 닫힌다.

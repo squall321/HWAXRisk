@@ -133,6 +133,8 @@ CREDENTIAL_SLACK_S = 600
 DEFAULT_PORTAL_CALL_TIMEOUT_S = 30
 # 스냅샷 소스 호출 1건의 응답 침묵 한도(HWAXRISK_SOURCE_CALL_TIMEOUT_S) — 게이트웨이 MCP 도구와 소스 앱 REST GET.
 DEFAULT_SOURCE_CALL_TIMEOUT_S = 120
+# 게이트웨이 위임 단언(rrsso_)의 기본 수명 — 게이트웨이 도구 호출 한도 2400초 + 여유 300초(RK-11, 상한은 identity._SSO_MAX_TTL_S 3600).
+DEFAULT_SSO_TTL_S = 2700
 # 패널 시작 때의 E10 필드 근거 호출(get_top_issues·search_scholar) 1건의 벽시계 기한(HWAXRISK_FIELD_TIMEOUT_S).
 # 침묵 한도가 아니라 기한이다 — 게이트웨이가 15초마다 ping 을 흘려 15초를 넘는 침묵 한도는 호출 길이를 자르지 못한다
 # (ra_client.McpHttpClient 가 줄마다 경과를 본다, 넘겨 듣는 폭은 ping 한 칸). 5초 리터럴이던 동안 부하 걸린 박스의
@@ -395,7 +397,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         portal_base=env.get("HWAXRISK_PORTAL_BASE", "http://127.0.0.1:5283"),
         heax_api=env.get("HWAXRISK_HEAX_API", "http://127.0.0.1:4040"),
         heax_base=env.get("HWAXRISK_HEAX_BASE", "http://127.0.0.1:4180"),
-        sso_ttl_s=int(env.get("HWAXRISK_SSO_TTL_S", "900")),
+        # 게이트웨이 위임 단언의 수명 — 게이트웨이 도구 호출 한도(GATEWAY_CALL_TIMEOUT 2400초)보다 길어야 긴 호출 도중에 끝나지 않는다.
+        # 예전 기본 900 이면 게이트웨이가 'user PAT on hwax_risk: 수명 900초가 호출 한도 2400초보다 길지 않다' 를 남겼다
+        # (HWAXPortal docs/request-1125 RK-11). 2400 + 여유 300. 상한 3600(identity.sso_ttl).
+        sso_ttl_s=int(env.get("HWAXRISK_SSO_TTL_S", str(DEFAULT_SSO_TTL_S))),
         gateway_mcp=env.get("HWAXRISK_GATEWAY_MCP", "http://127.0.0.1:9110/mcp"),
         aidh_base=env.get("HWAXRISK_AIDH_BASE", "http://127.0.0.1:8001"),
         agent_url=env.get("HWAXRISK_AGENT_URL", ""),
