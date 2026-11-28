@@ -1638,9 +1638,12 @@ def _int(value: Any) -> int | str:
 
 
 def _rows_of(payload, key: str) -> list:
-    """`{key: [...]}` 도 `[...]` 도 받는다(소스 응답 봉투가 갈린다)."""
+    """`{key: [...]}` 도 `[...]` 도 받는다(소스 응답 봉투가 갈린다). SignalForge 계약 2단계(81aef78, 11-28)의 목록 봉투
+    `{total, truncated, results}` 도 받는다 — key 칸이 없고 results 가 목록이면 그것이 행이다(없으면 VOC 근거가 소리 없이 빈다)."""
     if isinstance(payload, Mapping):
         rows = payload.get(key)
+        if rows is None and isinstance(payload.get("results"), list):
+            rows = payload.get("results")
         return [r for r in rows if isinstance(r, Mapping)] if isinstance(rows, list) else []
     return [r for r in payload if isinstance(r, Mapping)] if isinstance(payload, list) else []
 

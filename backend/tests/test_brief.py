@@ -2134,3 +2134,13 @@ def test_e0_states_change_volume(risk_store):
                                    label="DV1")
     key = factories.make_target(risk_store, "snap", snap["snapshot_id"], agents=factories.agents())
     assert not any(ln.startswith("변경 이벤트") for ln in _item(brief.build_brief(risk_store, key), "E0").split("\n"))
+
+
+def test_SignalForge_목록_봉투_results_도_VOC_근거로_읽는다(risk_store):
+    """SignalForge 계약 2단계(81aef78, 11-28)는 get_top_issues 를 배열 대신 {total, truncated, results, product_code, period_days} 로 낸다."""
+    ctx = _field_target(risk_store)
+    _character_tag(risk_store)
+    wrapped = {"total": 2, "truncated": False, "product_code": "F7-2024", "period_days": 90, "results": ISSUES["issues"]}
+    source = field_source.FieldSource(_FieldStub({"get_top_issues": wrapped, "search_scholar": PAPERS}))
+    lines = brief._field_evidence_lines(risk_store, ctx, source)
+    assert lines[0].startswith("voc:F7-2024#ISS-1 | "), lines
