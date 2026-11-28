@@ -203,3 +203,42 @@ def test_forged_sso_header_does_not_fall_back_to_heax(sso, heax):
     ident = identity.current(_request({"Authorization": f"Bearer {FAKE_TOKEN}",
                                        identity.SSO_HEADER: "rrsso_forged.sig"}))
     assert ident == identity.ANONYMOUS and heax == []
+
+
+# ---------------------------------------------------------------- 단언 수명(HWAXPortal docs/request-1125 RK-11)
+def _claims(token: str) -> dict:
+    import json
+
+    body = token[len(identity.SSO_PREFIX):].partition(".")[0]
+    return json.loads(identity._unb64u(body))
+
+
+def test_sso_assertion_outlives_the_gateway_call_timeout_by_default(client, sso):
+    """게이트웨이 도구 호출 한도(GATEWAY_CALL_TIMEOUT 2400초)보다 단언이 먼저 끝나면 긴 호출 도중에 신원이 끊긴다 — 기본 900 이던 때
+    게이트웨이가 'user PAT on hwax_risk: 수명 900초가 호출 한도 2400초보다 길지 않다' 를 남겼다."""
+    import time
+
+    from app import config
+
+    assert config.DEFAULT_SSO_TTL_S == 2700 and config.load_settings({}).sso_ttl_s == 2700
+    r = client.post("/api/auth/sso", headers={"X-Heax-Gateway-Secret": SSO_SECRET, "X-Hwax-Delegate-Email": "bob@example.com"})
+    assert r.status_code == 200
+    got = r.json()
+    assert got["expires_in"] == config.settings.sso_ttl_s and got["expires_in"] > 2400
+    left = _claims(got["access_token"])["x"] - time.time()
+    assert abs(left - got["expires_in"]) < 5, "답의 expires_in 과 단언 안의 만료가 같다"
+
+
+def test_expires_in_reports_the_clamped_life(client, sso, monkeypatch):
+    """설정이 상한(3600)을 넘으면 단언은 3600 인데 예전 답은 설정값을 expires_in 으로 냈다 — 게이트웨이가 만료를 늦게 본다."""
+    import dataclasses
+    import time
+
+    from app import config
+
+    monkeypatch.setattr(config, "settings", dataclasses.replace(config.settings, sso_ttl_s=99999))
+    r = client.post("/api/auth/sso", headers={"X-Heax-Gateway-Secret": SSO_SECRET, "X-Hwax-Delegate-Email": "bob@example.com"})
+    got = r.json()
+    assert got["expires_in"] == 3600 == identity.sso_ttl(99999)
+    assert abs(_claims(got["access_token"])["x"] - time.time() - 3600) < 5
+    assert identity.sso_ttl(10) == 60

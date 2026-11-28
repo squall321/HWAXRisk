@@ -473,7 +473,8 @@ def post_auth_sso(request: Request) -> dict:
                                         delegated=delegate is not None)
     # 단언은 저장하지 않으므로 회수도 없다 — 게이트웨이 캐시가 이 수명보다 길면 만료 단언으로 부르게 되니
     # expires_in 을 함께 준다(게이트웨이는 실패 시 1회 재발급하므로 어긋나도 자가 복구된다).
-    out: dict[str, Any] = {"access_token": token, "token_type": "bearer", "expires_in": config.settings.sso_ttl_s}
+    out: dict[str, Any] = {"access_token": token, "token_type": "bearer",
+                           "expires_in": identity.sso_ttl(config.settings.sso_ttl_s)}
     # 위임으로 확인된 사람의 포털 PAT 가 없거나·못 풀거나·폐기됐거나·갱신 문턱 밑이면 게이트웨이에 교환을 바란다(R1 · U-1).
     # 종전 헤더(Caddy 가 덮은 이메일)로는 바라지 않는다 — 그 이메일은 허브 관리자일 수 있다. 판정 실패가 발급을 막지 않는다.
     if delegate is not None:

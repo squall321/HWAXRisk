@@ -147,6 +147,12 @@ def _evict_locked() -> None:
 _SSO_MAX_TTL_S = 3600
 
 
+def sso_ttl(ttl_s: int) -> int:
+    """단언의 실제 수명(초) — 설정값을 [60, 3600] 으로 묶는다. 발급(`mint_sso_assertion`)과 답의 `expires_in` 이 같은 값을 쓴다
+    (설정이 3600 을 넘으면 예전에는 단언은 3600 인데 expires_in 은 설정값이라 게이트웨이가 만료를 늦게 보았다)."""
+    return max(60, min(int(ttl_s), _SSO_MAX_TTL_S))
+
+
 def _b64u(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
@@ -161,7 +167,7 @@ def mint_sso_assertion(email: str, *, ttl_s: int, secret: str, now: float | None
 
     `delegated` 는 게이트웨이가 진짜 호출자를 X-Hwax-Delegate-Email 로 실어 보냈을 때만 참이다(`routes.post_auth_sso`).
     """
-    ttl = max(60, min(int(ttl_s), _SSO_MAX_TTL_S))
+    ttl = sso_ttl(ttl_s)
     exp = int((time.time() if now is None else now) + ttl)
     claims: dict[str, Any] = {"e": email, "x": exp}
     if delegated:
