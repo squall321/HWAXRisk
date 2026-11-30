@@ -15,7 +15,7 @@ import typing
 from pathlib import Path
 
 import pytest
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError
 
 import app.mcp_server as srv
 from app import (brief, common, entry, expert_report, issues, narrative, planner, registry, review_cells, review_runner,
@@ -27,7 +27,7 @@ _HANGUL = re.compile(r"[가-힣]")
 
 
 def _schemas() -> dict[str, dict]:
-    return {t.name: t.inputSchema for t in asyncio.run(srv.mcp.list_tools())}
+    return {t.name: t.input_schema for t in asyncio.run(srv.mcp.list_tools())}
 
 
 def _desc(schemas: dict, tool: str, arg: str) -> str:
@@ -191,10 +191,10 @@ def _strip_doc(prop: dict) -> dict:
 def _contract_now() -> dict[str, dict]:
     out = {}
     for tool in asyncio.run(srv.mcp.list_tools()):
-        props = tool.inputSchema.get("properties") or {}
+        props = tool.input_schema.get("properties") or {}
         out[tool.name] = {
             "params": [[p.name, p.kind.name] for p in inspect.signature(getattr(srv, tool.name)).parameters.values()],
-            "required": sorted(tool.inputSchema.get("required") or []),
+            "required": sorted(tool.input_schema.get("required") or []),
             "properties": {name: _strip_doc(prop) for name, prop in props.items()},
         }
     return out

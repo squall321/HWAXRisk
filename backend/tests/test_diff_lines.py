@@ -101,9 +101,9 @@ def test_lines_respect_ownership(risk_store):
 def test_mcp_risk_get_diff_takes_the_filters(risk_store, monkeypatch):
     """도구 수는 그대로이고 risk_get_diff 가 거름·이어 받기 인자를 받는다. 종전 인자 둘만 주면 종전과 같다."""
     tools = {t.name: t for t in asyncio.run(srv.mcp.list_tools())}
-    props = tools["risk_get_diff"].inputSchema["properties"]
+    props = tools["risk_get_diff"].input_schema["properties"]
     assert set(props) == {"diff_id", "part", "change_kind", "q", "offset", "limit"}
-    assert set(tools["risk_get_diff"].inputSchema["required"]) == {"diff_id", "part"}
+    assert set(tools["risk_get_diff"].input_schema["required"]) == {"diff_id", "part"}
     assert "lines" in tools["risk_get_diff"].description
 
     synth = factories.make_diff_target(risk_store, 40)

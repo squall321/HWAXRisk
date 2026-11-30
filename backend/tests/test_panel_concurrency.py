@@ -1587,7 +1587,7 @@ def test_r2_the_concurrency_bounds_are_in_the_mcp_schema_and_review_jobs_keep_th
     from app import mcp_server as srv
 
     tools = {t.name: t for t in asyncio.run(srv.mcp.list_tools())}
-    prop = tools["risk_start_job"].inputSchema["properties"]["concurrency"]
+    prop = tools["risk_start_job"].input_schema["properties"]["concurrency"]
     assert (prop.get("minimum"), prop.get("maximum")) == (1, runner.MAX_JOB_CONCURRENCY), prop
     for value in (1, 2, 3):
         with pytest.raises(ValidationError, match="패널 잡의 칸이다"):

@@ -1,6 +1,7 @@
-# hwax-risk MCP 서버 — 도구 52종(발견 7 + 원장 7 + Claude 입구 12 + 검토 단위 1 + 카드 대조 검토 2 + 쟁점·종합 2 + ECAD 보드 2 + 과제 주제 2 + 단면 자리 4 + 판정표 원장 13)은 REST 와 같은 함수를 부르는 접점이다(§6.11, LLM 을 부르지 않는다)
+# hwax-risk MCP 서버(SDK 2.x MCPServer · 세션 없음) — 도구 52종(발견 7 + 원장 7 + Claude 입구 12 + 검토 단위 1 + 카드 대조 검토 2 + 쟁점·종합 2 + ECAD 보드 2 + 과제 주제 2 + 단면 자리 4 + 판정표 원장 13)은 REST 와 같은 함수를 부르는 접점이다(§6.11, LLM 을 부르지 않는다)
 from __future__ import annotations
 
+import contextvars
 import logging
 import typing
 from collections import Counter
@@ -9,10 +10,10 @@ from typing import Annotated, Any
 
 import anyio
 import pydantic_core
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import Field, StrictBool
-from mcp.server.transport_security import TransportSecuritySettings
 
 from app import (brief, common, config, entry, expert_report, issues, planner, registry, review_cells, review_runner, routes, runner,
                  sp_subject, synth, taxonomy, units)
@@ -67,14 +68,37 @@ risk_numbers_put · risk_numbers_check · risk_export_report_bundle(facts · 그
 환경 · 개수와 모르는 칸). 쓰기는 대상의 편집자 이상이고 위임 신원만이다. 등급 · 유형 · 주의 · 판정 표기는 risk_taxonomy(part='labels').
 PAT 는 인자로 받지 않는다 — 러너 자격은 웹 설정 화면에서 등록한다."""
 
-# loopback 바인드 + Caddy 경계 전제로 Host 검증(DNS rebinding 보호)은 끈다(LaminateAnalyzerMCP 선례).
-# streamable_http_path 는 기본 '/mcp' — main.py 가 streamable_http_app() 의 Route('/mcp') 를 메인 라우터에 이식해
-# exact /mcp 로 매칭된다(Mount('/mcp') 는 trailing slash 없는 /mcp 를 307 으로 돌려 MCP 클라이언트가 못 따라간다 — 실측).
-mcp = FastMCP(
-    "hwax-risk",
-    instructions=_INSTRUCTIONS,
-    transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
-)
+# SDK 2.x 는 옛 세대(initialize — 게이트웨이 · 포털)와 2026-07-28 세대(요청마다 _meta)를 같은 자리에서 받는다(HWAXPortal docs/mcp-modernize
+# M1 2단계). 전송 인자(세션 없음 · 경로 · transport_security)는 생성자가 아니라 streamable_http_app() 에 준다 — http_app() 이 그 한 곳이다.
+mcp = MCPServer("hwax-risk", instructions=_INSTRUCTIONS)
+
+# 이번 /mcp 요청(starlette Request) — 2.x 에는 1.x 의 mcp.get_context() 가 없고 요청은 도구가 Context 인자로 받아야 보인다. 도구 52종의
+# 시그니처를 그대로 두려고 서버 미들웨어(_remember_request)가 처리기 둘레에서 이 칸에 담는다. 동기 도구는 2.x 가 일꾼 스레드에서 부르는데
+# anyio 가 컨텍스트를 함께 넘긴다. 요청 밖(직접 함수 호출 · 시험)이면 None 이다. 서버 미들웨어는 2.x 에서 provisional 이다(마이너 판에서 꼴이
+# 바뀔 수 있다 — 바뀌면 두 세대 신원 시험 tests/test_mcp_entry.py 둘이 붉어진다). 게이트웨이 2.x 도 같은 자리(처리기 둘레)에서 문맥을 세운다.
+_REQUEST: contextvars.ContextVar[Any] = contextvars.ContextVar("hwax_risk_mcp_request", default=None)
+
+
+async def _remember_request(ctx: Any, call_next: Any) -> Any:
+    token = _REQUEST.set(getattr(ctx, "request", None))
+    try:
+        return await call_next(ctx)
+    finally:
+        _REQUEST.reset(token)
+
+
+mcp.middleware.append(_remember_request)
+
+
+def http_app():
+    """main.py 가 Route('/mcp') 를 메인 라우터에 이식하는 ASGI 앱 — 세션을 쥐지 않는다(세션 번호를 내지 않고 세션 머리 없는 호출도 받는다).
+
+    loopback 바인드 + Caddy 경계 전제로 Host 검증(DNS rebinding 보호)은 끈다(LaminateAnalyzerMCP 선례 — 2.x 는 host 가 127.0.0.1 이면
+    기본으로 켠다). 경로 '/mcp' 의 Route 를 메인 라우터에 옮기면 exact /mcp 로 매칭된다(Mount('/mcp') 는 trailing slash 없는 /mcp 를 307 으로
+    돌려 MCP 클라이언트가 못 따라간다 — 실측). 부를 때마다 새 세션 매니저를 짓는다(run() 은 매니저마다 한 번).
+    """
+    return mcp.streamable_http_app(stateless_http=True, streamable_http_path="/mcp",
+                                   transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
 
 # 조회 상한(plan §8.2.5 표) — nodes/edges 500 · diff events 500 · 등록부 200 · 주장 100. 한 번에 주는 양이다 — 넘치면
 # next_offset 을 offset 으로 주어 나머지를 받는다(diff lines 는 상한 없이 거른 것 전부다).
@@ -84,7 +108,7 @@ REGISTRY_LIMIT = 200
 CLAIM_LIMIT = 100
 # 유사 과제 k 의 상한 — risk_similar_projects 가 1 과 이 값 사이로 죈다(인자 설명도 이 값을 읽는다).
 SIMILAR_K_MAX = 20
-# 검토 단위 조회 한 번의 글자 예산(항목의 압축 JSON 으로 센 첫 값) — 자르지 않고 나눈다(next_offset). 실제로 나가는 글은 FastMCP
+# 검토 단위 조회 한 번의 글자 예산(항목의 압축 JSON 으로 센 첫 값) — 자르지 않고 나눈다(next_offset). 실제로 나가는 글은 SDK
 # 가 들여쓰기 2 JSON 으로 낸 것이라 압축 셈보다 약 1.3배 길다 — _fit_wire 가 그 글을 재서 MCP_RESULT_CHARS 안에 들 때까지 줄인다.
 UNITS_PAGE_CHARS = 20000
 # Claude Code 가 MCP 결과로 받는 글의 상한(약 25,000토큰)을 글자로 보수 환산한 값 — 넘으면 본문 대신 'result exceeds maximum
@@ -94,10 +118,7 @@ MCP_RESULT_CHARS = 25_000
 
 def _request() -> Any:
     """이번 /mcp 요청(starlette Request). 요청 밖(직접 함수 호출·테스트)이면 None 이다."""
-    try:
-        return mcp.get_context().request_context.request
-    except (AttributeError, LookupError, ValueError):
-        return None
+    return _REQUEST.get()
 
 
 def _caller() -> dict:
@@ -137,7 +158,7 @@ def _scoped(kind: str, key: str, fn, *args: Any, **kwargs: Any) -> dict:
 async def _entry(fn, **kwargs: Any) -> dict:
     """입구 12종 공통 — 이 요청의 신원으로 `entry` 본체를 부르되, 본체는 스레드에서 돈다.
 
-    FastMCP 는 동기 도구를 이벤트 루프 위에서 그대로 부른다(mcp 1.29 func_metadata). 캡처(수십 초~수 분)·명단 조회
+    async 도구는 이벤트 루프 위에서 돈다(동기 도구는 2.x 가 일꾼 스레드로 보내지만 1.x 는 루프 위에서 불렀다). 캡처(수십 초~수 분)·명단 조회
     (최대 540초)가 루프를 붙들면 그동안 /api/health·REST·다른 MCP 호출이 멎고, HEAXHub 의 2초 헬스 검사가 앱을 다시
     띄운다(작업 지시서 A-13). 요청 객체만 루프에서 집고 신원 해석부터 스레드에서 한다.
     """
@@ -167,7 +188,8 @@ def _literal(model: Any, field: str) -> tuple[str, ...]:
 # destructiveHint 는 있던 값을 덮거나 떼거나 되돌릴 수 없게 끝내는 쓰기다(취소 · 다시 저장 · 갈아 쓰기 · 떼기). idempotentHint 는 같은 인자로
 # 거듭 불러도 더 바뀌는 것이 없는가다(같은 행을 돌려주는 쓰기 — 설명의 '같은 호출은 한 행').
 def _ann(*, read: bool, destructive: bool = False, idempotent: bool = True, world: bool = False) -> ToolAnnotations:
-    return ToolAnnotations(readOnlyHint=read, destructiveHint=destructive, idempotentHint=idempotent, openWorldHint=world)
+    # 2.x 칸 이름(snake_case)으로 만든다 — 전송 줄은 그대로 readOnlyHint · destructiveHint · idempotentHint · openWorldHint 다.
+    return ToolAnnotations(read_only_hint=read, destructive_hint=destructive, idempotent_hint=idempotent, open_world_hint=world)
 
 
 _READ = _ann(read=True)
@@ -176,7 +198,7 @@ _READ_WORLD = _ann(read=True, world=True)
 
 def _enum(values: Sequence[Any], *, optional: bool = False) -> dict:
     """허용값을 인자 스키마(enum)에만 싣는다(contract C3) — 검사는 종전대로 REST 와 같은 함수가 한다. 밖의 값은 앱의 422 · detail.allowed 그대로다
-    (FastMCP 의 칸 검증 글로 바꾸지 않는다 — _CONCURRENCY_RANGE 와 같은 까닭). 코드가 꼭 그 값만 받는 칸에만 단다 — 대소문자를 맞추거나 모르는 값을
+    (SDK 의 칸 검증 글로 바꾸지 않는다 — _CONCURRENCY_RANGE 와 같은 까닭). 코드가 꼭 그 값만 받는 칸에만 단다 — 대소문자를 맞추거나 모르는 값을
     버리는 칸(side · round · modifiers · 등록부 거름)에는 달지 않는다(지금 받는 값을 클라이언트가 막게 된다). 선택 인자는 null 도 싣는다."""
     vals = list(values)
     return {"enum": [*vals, None] if optional else vals}
@@ -328,7 +350,7 @@ _A_CONCURRENCY = (f"패널 잡이 함께 돌릴 패널 수(mode=panels 만) — 
                   " 다른 잡이 자리를 기다리지 않을 때만 돈다. 살아 있는 잡을 돌려주면 그 잡이 도는 자리 수를 concurrency 로 싣고, 새 잡이"
                   " 받을 자리 수가 그와 다르면 differs 에 concurrency 를 싣는다(바꾸지 않는다 — 취소한 뒤 새로). 검토 잡에 1 이 아닌 값을"
                   " 주면 422 다.")
-# 스키마의 범위(1 ~ 2) — 검사는 REST 와 같은 JobBody 가 한다(검토 잡에 준 값에는 '패널 잡의 칸' 이라는 까닭이 먼저 서게 — FastMCP 의 칸
+# 스키마의 범위(1 ~ 2) — 검사는 REST 와 같은 JobBody 가 한다(검토 잡에 준 값에는 '패널 잡의 칸' 이라는 까닭이 먼저 서게 — SDK 의 칸
 # 검증은 일반 글이다, HWAXRisk context-notes CC-33).
 _CONCURRENCY_RANGE = {"minimum": 1, "maximum": runner.MAX_JOB_CONCURRENCY}
 _A_MODE = "잡 종류 — panels(Tier 패널 잡) · reviews(카드 대조 대상의 전문가별 검토 잡 — 범위는 scope)."
@@ -908,8 +930,8 @@ async def risk_repersist_panel(panel_id: Annotated[str, Field(description=_A_REP
 
 # ================================================================ 검토 단위(재설계 M2 U5 — 카드 대조의 단위, 읽기)
 def _wire_chars(out: Any) -> int:
-    """FastMCP 가 이 결과로 실제로 내는 글의 글자 수 — 구조화 출력이 없는 도구의 dict 는 들여쓰기 2 JSON text 블록 하나다
-    (mcp.server.fastmcp.utilities.func_metadata._convert_to_content 와 같은 직렬화)."""
+    """SDK 가 이 결과로 실제로 내는 글의 글자 수 — 구조화 출력이 없는 도구의 dict 는 들여쓰기 2 JSON text 블록 하나다
+    (mcp.server.mcpserver.utilities.func_metadata._convert_to_content 와 같은 직렬화 — 1.x 의 fastmcp 판과 같다)."""
     return len(pydantic_core.to_json(out, fallback=str, indent=2).decode())
 
 
@@ -1667,7 +1689,7 @@ def switched_tools(cfg: Any = None) -> list[str]:
     return [name for name, _fn, enabled in SWITCHED_TOOLS if enabled(cfg)]
 
 
-def register_switched_tools(server: FastMCP, cfg: Any = None) -> list[str]:
+def register_switched_tools(server: MCPServer, cfg: Any = None) -> list[str]:
     """스위치가 켜진 도구만 그 서버에 등록한다 — 등록한 이름을 돌려준다."""
     names = switched_tools(cfg)
     for name, fn, _enabled in SWITCHED_TOOLS:

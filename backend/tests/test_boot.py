@@ -1,4 +1,4 @@
-# 기동 3점(plan §8.2.10) — /api/health 정확한 3키 · POST /mcp initialize 200 + mcp-session-id · GET / text/html — 와 /api/meta 계열·옛 경로 404
+# 기동 3점(plan §8.2.10) — /api/health 정확한 3키 · POST /mcp initialize 200(세션 번호 없음 — stateless) · GET / text/html — 와 /api/meta 계열·옛 경로 404
 from __future__ import annotations
 
 import importlib
@@ -268,7 +268,8 @@ def test_the_lifespan_warns_when_the_cred_key_is_the_dev_fallback(tmp_path, monk
     assert state.secrets_valid is False
 
 
-def test_mcp_initialize_with_session_header(client):
+def test_mcp_initialize_is_stateless_without_session_header(client):
+    """SDK 2.x · stateless — initialize 는 200 이고 세션 번호를 내지 않는다(게이트웨이 · 포털은 세션 머리 없이 다시 부른다)."""
     r = client.post(
         "/mcp",
         json={"jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -277,7 +278,7 @@ def test_mcp_initialize_with_session_header(client):
         headers={"Accept": "application/json, text/event-stream", "Content-Type": "application/json"},
     )
     assert r.status_code == 200
-    assert r.headers.get("mcp-session-id")
+    assert "mcp-session-id" not in r.headers
 
 
 def test_index_is_html(client):
@@ -295,7 +296,7 @@ def _reload_main_with_base_dir(monkeypatch, base_dir: Path):
     """config.BASE_DIR 을 바꾼 채 app.main 을 다시 import 해 '/' 마운트 분기를 다시 결정한 FastAPI 앱을 돌려준다.
 
     import 시점에 `_FRONTEND_DIST.is_dir()` 로 마운트가 결정되므로 reload 가 필요하다. reload 는 공유 `mcp` 의
-    session_manager 를 새로 만들므로 세션 client 픽스처(run() 1회 제약)와 충돌하지 않게 호출자가 원상복구한다.
+    session_manager 를 새로 만들므로(SDK 2.x — 저수준 서버의 칸) 세션 client 픽스처(run() 1회 제약)와 충돌하지 않게 호출자가 원상복구한다.
     """
     import app.main as main_mod
 
@@ -310,7 +311,7 @@ def test_index_serves_dist_or_placeholder(monkeypatch, tmp_path):
     import app.main as main_mod
 
     orig_app = main_mod.app
-    orig_session_manager = mcp._session_manager
+    orig_session_manager = mcp._lowlevel_server._session_manager
     try:
         fake_root = tmp_path / "with_dist"
         fake_index = fake_root / "frontend" / "dist" / "index.html"
@@ -336,7 +337,7 @@ def test_index_serves_dist_or_placeholder(monkeypatch, tmp_path):
         monkeypatch.undo()
         importlib.reload(main_mod)
         main_mod.app = orig_app
-        mcp._session_manager = orig_session_manager
+        mcp._lowlevel_server._session_manager = orig_session_manager
 
 
 def test_meta_taxonomy(client):

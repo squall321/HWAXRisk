@@ -15,14 +15,14 @@ cd /app/backend
 # user-site 를 배제한 상태로 재설치 → 누락 런타임 의존성이 system python 에 들어간다.
 pip install --no-cache-dir -e .
 
-# 정품 httpx 명시 설치 — mcp 코드는 `import httpx`(정품)를 쓰는데, 빌드 미러가 mcp 의존성을
-# httpx2(리패키지)로 매핑해 정품 httpx 가 누락된다. 이름으로 직접 설치해 보정한다.
+# 정품 httpx 명시 설치 — 앱 코드(identity · ra_client 등)는 `import httpx`(정품)를 쓰는데, 빌드 미러가 의존성을
+# httpx2(리패키지)로 매핑해 정품 httpx 가 누락된 적이 있다. 이름으로 직접 설치해 보정한다. mcp 2.x 는 따로 httpx2 를 쓴다 — 둘 다 든다.
 pip install --no-cache-dir "httpx>=0.27"
 
 # 빌드 시점에 hermetic 클로저를 검증(user-site 무시). 누락되면 빌드를 실패시켜 조기 발견.
 python - <<'PY'
 import importlib
-for m in ("httpx", "mcp.server.fastmcp", "jsonschema", "yaml", "fastapi"):
+for m in ("httpx", "httpx2", "mcp.server.mcpserver", "jsonschema", "yaml", "fastapi"):   # mcp 2.x — fastmcp 는 없다(import 하면 실패)
     importlib.import_module(m)
 print("hermetic runtime deps OK (user-site 무시 상태에서 전부 import 성공)")
 PY

@@ -208,7 +208,7 @@ def test_risk_get_units_pages_what_rest_returns_and_hides_other_projects(store, 
     def gather(**kwargs) -> tuple[dict, list[dict]]:
         pages, offset = [], 0
         while offset is not None:
-            blocks = asyncio.run(srv.mcp.call_tool("risk_get_units", {"target_key": key, "offset": offset, **kwargs}))
+            blocks = asyncio.run(srv.mcp.call_tool("risk_get_units", {"target_key": key, "offset": offset, **kwargs})).content
             assert isinstance(blocks, list) and len(blocks) == 1, blocks
             sizes.append(len(blocks[0].text))
             page = json.loads(blocks[0].text)

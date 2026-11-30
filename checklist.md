@@ -1172,3 +1172,17 @@ B25 가 남긴 작은 것 하나(2026-10-31, context-notes BL-2) — 캡처가 �
 - [x] 이력 탭 이름표 `report.ra_draft` — `LABEL_PENDING` 에서 그 줄을 뺐다 · 폐기 보고서 `ra_report_drafts` 줄의 초안 번호 · 만든 사람
 - [ ] (cae00 · 사람) 실제 포털 · RA 로 한 번 — 위 11-21 절의 「RA 초안 문 켜기」 뒤 조직 공개 과제의 대상에서 누른다(진행 · 상태 줄 · 다시 눌러
       `already` · 「시스템 공간에 올리기」 카드가 서는지). dev 에는 RA 가 없어 가짜 fetch 하네스로만 봤다(DR-15)
+
+## 2026-11-29 — MCP SDK 2.x(가지 `wt1129/sdk2` — HWAXPortal docs/mcp-modernize M1 2단계)
+
+> `mcp>=2.3,<3` · `MCPServer` · 옛 세대와 2026-07-28 세대를 한 자리에서 · 세션 없음. 결정과 까닭은 context-notes 'S2-1 ~ S2-10'.
+
+- [x] 서버 — `MCPServer("hwax-risk")` · `http_app()`(stateless · /mcp · DNS rebinding 끔) · 요청은 서버 미들웨어가 ContextVar 에(도구 시그니처 그대로) ·
+      표지는 2.x 칸 이름 · 전선은 1.29.1 과 칸 차이 0
+- [x] 시험 — 두 세대 tools/list 같음 · 전선 표지 camelCase(52 · 읽기 29) · 앱 거절 본문 JSON(isError 아님) · SDK 인자 검증은 isError · 새 세대 신원 ·
+      세션 번호 없음 · 가짜 게이트웨이와 리허설 대역을 2.x 로 · 전체 4,932 통과 · xfail 4(전 4,922)
+- [x] 끝에서 끝 — 빈 포트의 가지 판을 2.3.0 클라이언트(legacy · auto → 2026-07-28)와 1.28 클라이언트로 목록 · 읽기 · 거절
+- [x] SIF 빌드 훅의 hermetic 확인을 `mcp.server.mcpserver` · `httpx2` 로(fastmcp import 는 2.x 에서 빌드를 깬다) · README · plan 의 핀
+- [ ] (포털 세션) main 병합 · push · SIF 다시 짓기(redeploy-app) · 게이트웨이 tools/list 로 52 · 표지 확인 · 포털 PLAN 표의 「stateless(이미)」 바로잡기(S2-1)
+- [ ] (포털 세션 · 사람) 본 리포 `backend/.venv` 를 2.x 로 다시 짓기(`pip install -e ".[test]"` — pydantic-settings 가 test extras 에 들었다)
+- [ ] (사람) 리허설 `tests/synth/rehearsal_d.py` 한 번 — 하네스의 게이트웨이 대역 · MCP 클라이언트를 2.x 로 고쳤고 대역만 따로 띄워 봤다(S2-7)
