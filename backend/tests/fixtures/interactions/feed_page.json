@@ -916,5 +916,19 @@
  ],
  "next_since": 1795998988,
  "next_after": "job:9698ab45f44745878425db6c5b12a30d",
- "complete": true
+ "complete": true,
+ "purged": [
+  {
+   "project_id": "prj-purged-sample",
+   "purged_at": 1795990000,
+   "target_keys": [
+    "diff:purged-sample-1",
+    "diff:purged-sample-2"
+   ],
+   "target_keys_truncated": false
+  }
+ ],
+ "next_purged_since": 1795990000,
+ "next_purged_after": "prj-purged-sample",
+ "purged_complete": true
 }

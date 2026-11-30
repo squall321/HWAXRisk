@@ -21,7 +21,11 @@
 
 크기 — 원문 무기한이 원칙이지만 한 칸이 터무니없이 크면 앞부분만 싣고 원래 크기 · 전체 sha256 · truncated 를 단다(게이트웨이 수집 창고와 같은 생각).
 한 쪽 전체도 PAGE_MAX_CHARS 를 넘기면 거기서 끊는다(적어도 한 항목). 비밀 · 토큰은 싣지 않는다(잡 params 의 칸을 골라 싣고 자격 칸은 kind 만).
-폐기된 과제(status purged)의 대상은 내지 않는다."""
+폐기된 과제(status purged)의 대상은 내지 않는다.
+
+폐기 전하기(HWAXPortal docs/interaction-data IX-23 · IX-24) — 폐기 전에 이미 옮긴 줄은 포털 원장에 남는다. 그래서 쪽마다 폐기한 과제 목록(purged —
+과제 id · 폐기 시각 · 그 과제의 대상 열쇠)을 따로 싣고 포털이 그 대상의 줄을 지운다. 커서는 항목과 따로인 (폐기 시각, 과제 id) 차례이고 같은 SETTLE_S 를
+기다린다. 칸을 더했을 뿐이라 계약 낱말은 그대로다(옛 포털은 모르는 칸을 읽지 않는다 · 옛 이 앱은 purged_* 인자를 모르는 인자로 버린다)."""
 from __future__ import annotations
 
 import gzip
@@ -60,6 +64,8 @@ PANELS_MAX = 200
 EXPERTS_MAX = 100
 ITEM_MAX_CHARS = 2_000_000               # 항목 하나 — 넘으면 결정문 글부터 뗀다(크기 · sha256 은 남긴다)
 PAGE_MAX_CHARS = 8_000_000               # 한 쪽 — 넘으면 거기서 끊는다(적어도 한 항목)
+PURGED_MAX = 100                         # 한 쪽에 싣는 폐기 과제 수 — 넘으면 purged_complete 가 거짓이고 다음 부름이 잇는다
+PURGED_TARGETS_MAX = 5_000               # 폐기 과제 하나의 대상 열쇠 — 넘으면 앞부분 · target_keys_truncated(포털은 과제 id 로도 지운다)
 _PANEL_KIND = {"panels": "coverage", "issues": "issue"}   # 패널 러너 잡의 종류 → 그 잡이 편성하는 패널 종류(rr_panels.kind)
 
 router = APIRouter(prefix="/api")
@@ -273,8 +279,28 @@ def _rows(store: Any, kind: str, *, since: float, after: str, until: int, n: int
     return store.query(sql, {"since": since, "after": after, "until": until, "n": n})
 
 
-def feed(store: Any, since: float = 0.0, after: str = "", limit: int = LIMIT_DEFAULT, *, now: int | None = None) -> dict:
-    """한 쪽 — {contract, items, next_since, next_after, complete}. items 는 (at, key) 오름차순이고 next_* 는 마지막 항목의 자리(없으면 받은 자리).
+def purged(store: Any, since: float = 0.0, after: str = "", *, until: int) -> dict:
+    """폐기한 과제 — {purged: [{project_id, purged_at, target_keys, target_keys_truncated}], next_purged_since, next_purged_after,
+    purged_complete}. (폐기 시각, 과제 id) 오름차순 · 폐기한 지 SETTLE_S 가 지난 것만(폐기 트랜잭션은 시각을 잡고 커밋하기까지 틈이 있다)."""
+    rows = store.query(
+        "SELECT id, purged_at FROM rr_projects WHERE status = 'purged' AND purged_at IS NOT NULL AND purged_at <= :until"
+        " AND (purged_at > :since OR (purged_at = :since AND id > :after)) ORDER BY purged_at, id LIMIT :n",
+        {"since": since, "after": after, "until": until, "n": PURGED_MAX + 1})
+    out = []
+    for r in rows[:PURGED_MAX]:
+        keys = [t["target_key"] for t in store.query("SELECT target_key FROM rr_targets WHERE project_id = ? ORDER BY target_key LIMIT ?",
+                                                      (r["id"], PURGED_TARGETS_MAX + 1))]
+        out.append({"project_id": r["id"], "purged_at": int(r["purged_at"]), "target_keys": keys[:PURGED_TARGETS_MAX],
+                    "target_keys_truncated": len(keys) > PURGED_TARGETS_MAX})
+    last = out[-1] if out else None
+    return {"purged": out, "next_purged_since": last["purged_at"] if last else since,
+            "next_purged_after": last["project_id"] if last else after, "purged_complete": len(rows) <= PURGED_MAX}
+
+
+def feed(store: Any, since: float = 0.0, after: str = "", limit: int = LIMIT_DEFAULT, *, now: int | None = None,
+         purged_since: float = 0.0, purged_after: str = "") -> dict:
+    """한 쪽 — {contract, items, next_since, next_after, complete} 와 폐기 목록(purged · next_purged_since · next_purged_after ·
+    purged_complete — purged() 참조). items 는 (at, key) 오름차순이고 next_* 는 마지막 항목의 자리(없으면 받은 자리).
     complete 는 이 쪽 뒤에 더 낼 것이 없다(끝난 지 SETTLE_S 가 안 된 것은 다음 부름에 나온다)."""
     lim = max(1, min(int(limit), LIMIT_MAX))
     until = int(now_epoch() if now is None else now) - SETTLE_S
@@ -293,7 +319,7 @@ def feed(store: Any, since: float = 0.0, after: str = "", limit: int = LIMIT_DEF
     last = items[-1] if items else None
     return {"contract": CONTRACT, "items": items,
             "next_since": last["at"] if last else since, "next_after": last["key"] if last else after,
-            "complete": len(items) == len(rows)}
+            "complete": len(items) == len(rows), **purged(store, purged_since, purged_after, until=until)}
 
 
 # ---------------------------------------------------------------- 창구
@@ -312,8 +338,9 @@ def _guard(request: Request) -> None:
 
 
 @router.get(PATH)
-def get_interactions(request: Request, since: float = 0.0, after: str = "", limit: int = LIMIT_DEFAULT) -> dict:
+def get_interactions(request: Request, since: float = 0.0, after: str = "", limit: int = LIMIT_DEFAULT,
+                     purged_since: float = 0.0, purged_after: str = "") -> dict:
     _guard(request)
-    if not (since >= 0.0) or limit < 1 or len(after) > 200:
-        raise AppError("E100", "since 는 0 이상의 epoch 초, limit 은 1 이상, after 는 200자 안이다.", 422)
-    return feed(get_store(), since, after, limit)
+    if not (since >= 0.0) or limit < 1 or len(after) > 200 or not (purged_since >= 0.0) or len(purged_after) > 200:
+        raise AppError("E100", "since · purged_since 는 0 이상의 epoch 초, limit 은 1 이상, after · purged_after 는 200자 안이다.", 422)
+    return feed(get_store(), since, after, limit, purged_since=purged_since, purged_after=purged_after)

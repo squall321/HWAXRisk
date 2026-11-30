@@ -6648,3 +6648,11 @@ L5 · L6 · L7 · L8 이고, 나머지(H1 · M1 · M2 · M6~M9 · L1~L3 · L9 ·
   로 띄워 401 · 403 · 200 · 503 을 확인했다(TestClient 는 root_path 함정을 못 잡는다). 카드 대조 거름 가드 둘(`test_review_findings`
   REVIEW_READERS · `test_registry_cells` CARD_REVIEW_SITES)에 `interactions_feed._findings` 를 까닭과 함께 올렸다 — 판단에 쓰지 않고 옮기기만 한다.
   main(SDK 2.x) 을 합친 뒤 2.x venv 로 전체 시험 4,940 통과 · xfail 4 · 실패 0(묶음 넷).
+- IX-R9 **폐기 전하기(12-01, HWAXPortal docs/interaction-data IX-24)** — IX-R7 의 열린 물음을 닫는다. 쪽마다 폐기한 과제 목록을 따로 싣는다 —
+  `purged`[{project_id, purged_at, target_keys(과제의 대상 열쇠 — 5,000까지, 넘으면 target_keys_truncated), target_keys_truncated}] ·
+  `next_purged_since` · `next_purged_after` · `purged_complete`. 커서는 항목과 따로인 (폐기 시각, 과제 id) 차례(인자 `purged_since` · `purged_after` —
+  검사는 since · after 와 같다)이고 폐기한 지 SETTLE_S 가 지난 것만 낸다(폐기 트랜잭션도 시각을 잡고 커밋하기까지 틈이 있다). 한 쪽에 100 과제
+  (PURGED_MAX). 포털은 source risk 가운데 meta 의 과제 id 또는 대상 열쇠가 맞는 줄을 지운다 — 원문 · 가공본 · 임베딩 함께. 칸을 더했을 뿐이라 계약
+  낱말(risk-interactions/1)은 그대로다 — 옛 포털은 모르는 칸을 읽지 않고, 옛 이 앱은 purged_* 인자를 모르는 인자로 버린다(포털은 폐기 목록이 없는
+  답을 '옛 판' 으로 읽고 지우지 않는다). 폐기 보고서의 remaining 은 고치지 않았다(꺼진 박스의 보고서 바이트를 바꾸지 않게). 시험 셋 더(폐기 항목 ·
+  정착 창 · 커서 넘기기 · 대상 상한 · 라우트 인자) · 표본 쪽에 폐기 항목 하나(다른 과제 — 포털 시험이 지우는 길을 본다).

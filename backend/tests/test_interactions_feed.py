@@ -254,3 +254,67 @@ def test_a_purged_project_is_not_fed(store):
     with factories.routes_store(store):
         routes.purge_project(project_id, routes.PurgeBody(code=code, reason="시험 회수"), ident=factories.ident(OWNER))
     assert _all(store) == []
+
+
+def _purge(store, key: str) -> str:
+    project_id = store.query_one("SELECT project_id FROM rr_targets WHERE target_key = ?", (key,))["project_id"]
+    code = store.query_one("SELECT code FROM rr_projects WHERE id = ?", (project_id,))["code"]
+    with factories.routes_store(store):
+        routes.purge_project(project_id, routes.PurgeBody(code=code, reason="시험 회수"), ident=factories.ident(OWNER))
+    return project_id
+
+
+def test_a_purged_project_is_handed_to_the_portal_as_a_purge_entry_after_settling(store):
+    """폐기 전하기(HWAXPortal docs/interaction-data IX-24) — 폐기 전에 옮긴 줄을 포털이 지우도록 쪽마다 폐기 목록을 싣는다. 과제 id · 폐기
+    시각 · 그 과제의 대상 열쇠, 폐기한 지 SETTLE_S 가 지난 뒤에만 · (폐기 시각, 과제 id) 커서로 한 번씩."""
+    key = _ledger(store)
+    before = feed_module.feed(store, 0.0, "", 50, now=FAR)
+    assert before["purged"] == [] and before["purged_complete"] is True
+    assert (before["next_purged_since"], before["next_purged_after"]) == (0.0, "")
+    project_id = _purge(store, key)
+    at = store.query_one("SELECT purged_at FROM rr_projects WHERE id = ?", (project_id,))["purged_at"]
+    assert feed_module.feed(store, 0.0, "", 50, now=at + feed_module.SETTLE_S - 1)["purged"] == [], "폐기한 지 SETTLE_S 가 안 됐다"
+    page = feed_module.feed(store, 0.0, "", 50, now=FAR)
+    assert page["items"] == [] and page["complete"] is True
+    assert page["purged"] == [{"project_id": project_id, "purged_at": at, "target_keys": [key], "target_keys_truncated": False}]
+    assert (page["next_purged_since"], page["next_purged_after"]) == (at, project_id)
+    again = feed_module.feed(store, 0.0, "", 50, now=FAR, purged_since=page["next_purged_since"], purged_after=page["next_purged_after"])
+    assert again["purged"] == [] and again["purged_complete"] is True, "받은 자리 뒤에는 없다"
+    # 표본 쪽(포털 시험)의 폐기 항목도 같은 칸이다
+    sample = json.loads(SAMPLE.read_text(encoding="utf-8"))
+    assert sample["purged"] and set(sample["purged"][0]) == set(page["purged"][0])
+
+
+def test_purge_entries_page_by_purged_at_and_project_id(store, monkeypatch):
+    """한 쪽에 PURGED_MAX 개 — 같은 시각에 몰려도 과제 id 가 커서를 민다. 대상이 많으면 앞부분 · target_keys_truncated."""
+    keys = [_ledger(store)]
+    keys.append(rig.target(store, seed=11))
+    ids = sorted(_purge(store, k) for k in keys)
+    store.execute("UPDATE rr_projects SET purged_at = 1800000000 WHERE status = 'purged'")
+    monkeypatch.setattr(feed_module, "PURGED_MAX", 1)
+    monkeypatch.setattr(feed_module, "PURGED_TARGETS_MAX", 0)
+    seen, ps, pa = [], 0.0, ""
+    for _ in range(5):
+        page = feed_module.feed(store, 0.0, "", 50, now=FAR, purged_since=ps, purged_after=pa)
+        seen += [p["project_id"] for p in page["purged"]]
+        assert all(p["target_keys"] == [] and p["target_keys_truncated"] for p in page["purged"])
+        ps, pa = page["next_purged_since"], page["next_purged_after"]
+        if page["purged_complete"]:
+            break
+    assert seen == ids
+
+
+def test_the_route_takes_the_purge_cursor(store, tmp_path):
+    key = _ledger(store)
+    project_id = _purge(store, key)
+    store.execute("UPDATE rr_projects SET purged_at = 1000 WHERE id = ?", (project_id,))     # 오래전에 폐기 — 지금 시계로도 SETTLE_S 가 지났다
+    _secret(tmp_path)
+    c = TestClient(app)
+    h = {feed_module.SECRET_HEADER: SECRET}
+    got = c.get("/api/internal/interactions", headers=h).json()
+    assert [p["project_id"] for p in got["purged"]] == [project_id]
+    nxt = c.get("/api/internal/interactions", headers=h, params={"purged_since": got["next_purged_since"],
+                                                                   "purged_after": got["next_purged_after"]}).json()
+    assert nxt["purged"] == []
+    assert c.get("/api/internal/interactions", headers=h, params={"purged_since": -1}).status_code == 422
+    assert c.get("/api/internal/interactions", headers=h, params={"purged_after": "x" * 201}).status_code == 422
