@@ -392,6 +392,8 @@ REVIEW_READERS: dict[tuple[str, str], str] = {
                                        "같은 별칭을 따르고, 다시 병합할 때 등록부가 대상의 흐름대로 거른다)",
     ("locate.py", "item_row"): ("F2 위치 찾기 · 항목 위치 — id 로 짚은 리스크 항목이다. 카드 대조 finding 도 리스크 항목이라 그 주제 · 위치로 자리를"
                                 " 찾는다(패널 길이 아니다 — docs/f2-locate-for-section.md 4절)"),
+    ("interactions_feed.py", "_findings"): ("포털 상호작용 원장의 읽기 창구 — 그 잡이 낸 항목을 옮길 뿐 판단에 쓰지 않는다. 패널은 panel_id, 카드 대조는"
+                                            " source_kind card_review · source_id(전문가 review_id)로 일부러 함께 읽는다(HWAXPortal docs/interaction-data S7)"),
 }
 _READ_SQL = re.compile(r"\b(?:FROM|JOIN)\s+rr_findings\b", re.IGNORECASE)
 

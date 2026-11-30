@@ -240,6 +240,7 @@ CARD_REVIEW_SITES: dict[tuple[str, str], str] = {
                                        " 거름, 사람 finding 은 카드 finding 이 걸릴 수 없다"),
     ("export.py", "clip_queue_payload"): "독스트링(거름 아님)",
     ("expert_report.py", "<module>"): "모듈 독스트링(거름 아님)",
+    ("interactions_feed.py", "_findings"): "잡 범위 — 카드 대조 항목을 출처 칸(review_id)으로 그 잡에 묶는다(거르지 않는다, 포털 상호작용 S7)",
 }
 
 
