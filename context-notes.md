@@ -6645,4 +6645,6 @@ L5 · L6 · L7 · L8 이고, 나머지(H1 · M1 · M2 · M6~M9 · L1~L3 · L9 ·
 - IX-R8 **확인** — 새 시험 8(`tests/test_interactions_feed.py` — 입력은 생산자: 리그의 검토 · 쟁점 사슬 · 취소한 잡 · 폐기). 포털 시험이 쓰는 표본 쪽
   `tests/fixtures/interactions/feed_page.json` 은 이 창구가 실제로 낸 쪽을 줄인 것이고, 칸 모양이 지금 feed() 와 같은지 이 리포 시험이 본다.
   변이(스크래치 사본) 여섯 — 비밀 없음 · 비밀 대조 · 사람 머리 · after 커서 · 정착 창 · 폐기 거르기 — 다 붉다. 진짜 uvicorn `--root-path /apps/hwax_risk`
-  로 띄워 401 · 403 · 200 · 503 을 확인했다(TestClient 는 root_path 함정을 못 잡는다).
+  로 띄워 401 · 403 · 200 · 503 을 확인했다(TestClient 는 root_path 함정을 못 잡는다). 카드 대조 거름 가드 둘(`test_review_findings`
+  REVIEW_READERS · `test_registry_cells` CARD_REVIEW_SITES)에 `interactions_feed._findings` 를 까닭과 함께 올렸다 — 판단에 쓰지 않고 옮기기만 한다.
+  main(SDK 2.x) 을 합친 뒤 2.x venv 로 전체 시험 4,940 통과 · xfail 4 · 실패 0(묶음 넷).
