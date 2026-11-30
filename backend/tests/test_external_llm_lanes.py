@@ -10,7 +10,7 @@ import json
 import re
 
 import pytest
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError
 
 from app import chain, config, entry, issues, metrics, registry, routes, runner, synth, units
 from app.common import now_epoch
@@ -365,8 +365,8 @@ def test_a_claude_review_chain_binds_its_steps_issues_and_runs_them_on_the_conse
 
 # ================================================================ MCP 동의는 JSON true 만(XR-2 고침)
 def test_mcp_risk_start_job_takes_only_a_json_true_consent_like_rest(store, monkeypatch):
-    """탐침 mcp_bool — FastMCP 가 bool 주석 칸의 'yes' · 'true' · 'on' · 1 을 True 로 바꿔 claude 잡이 서고 동의 기록이 남았다(REST 는
-    같은 값을 422 로 거절한다). StrictBool 이면 FastMCP 가 도구에 닿기 전에 거절하고, 도구 목록의 형은 그대로 boolean 이다."""
+    """탐침 mcp_bool — SDK(1.x FastMCP)가 bool 주석 칸의 'yes' · 'true' · 'on' · 1 을 True 로 바꿔 claude 잡이 서고 동의 기록이 남았다(REST 는
+    같은 값을 422 로 거절한다). StrictBool 이면 SDK 가 도구에 닿기 전에 거절하고, 도구 목록의 형은 그대로 boolean 이다."""
     import app.mcp_server as srv
 
     key = rig.target(store)
@@ -382,10 +382,10 @@ def test_mcp_risk_start_job_takes_only_a_json_true_consent_like_rest(store, monk
     assert X._jobs_n(store) == 0
     assert store.query_one("SELECT COUNT(*) AS n FROM rr_audit WHERE action = 'job.create'")["n"] == 0
     res = asyncio.run(srv.mcp.call_tool("risk_start_job", {**args, "consent_external": True}))
-    out = json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
+    out = json.loads(res.content[0].text)
     assert out["created"] is True and out["llm"] == "claude" and out["consent_external"]["source"] == "mcp"
     tool = {t.name: t for t in asyncio.run(srv.mcp.list_tools())}["risk_start_job"]
-    schema = tool.inputSchema["properties"]["consent_external"]
+    schema = tool.input_schema["properties"]["consent_external"]
     assert {"type": "boolean"} in schema.get("anyOf", [schema]), schema
 
 

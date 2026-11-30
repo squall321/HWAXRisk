@@ -66,7 +66,7 @@
 
 ## MCP
 
-- 서버 `hwax-risk`(FastMCP, `mcp>=1.10,<2`, DNS-rebinding 보호 off), 앱 내부 exact `Route('/mcp')`(Mount 아님 — 307 없음) → `/apps/hwax_risk/mcp` → 게이트웨이 백엔드 `heax-hwax_risk`.
+- 서버 `hwax-risk`(SDK 2.x `MCPServer`, `mcp>=2.3,<3`, 세션 없음 · 옛 세대와 2026-07-28 세대를 한 자리에서, DNS-rebinding 보호 off — 2026-11-29 전에는 FastMCP · `mcp>=1.10,<2`), 앱 내부 exact `Route('/mcp')`(Mount 아님 — 307 없음) → `/apps/hwax_risk/mcp` → 게이트웨이 백엔드 `heax-hwax_risk`.
 - 도구 **14종**, 전부 실구현. 발견 7종(2026-09-07 추가) — `risk_list_projects`(진입점) · `risk_get_coverage` ·
   `risk_list_panels` · `risk_get_panel_transcript` · `risk_taxonomy` · `risk_get_precedents` · `risk_similar_projects`.
   나머지 원장 7종(§0.5.2 6종 + P5 의 `risk_add_finding`) — `risk_get_snapshot(snapshot_id, part)` · `risk_get_diff(diff_id, part)` ·

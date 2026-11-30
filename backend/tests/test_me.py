@@ -259,7 +259,7 @@ def test_box_mismatch_hides_credentials(client, wired, monkeypatch):
 
     client.put("/api/me/portal-pat", json={"pat": _fake_jwt()}, headers=AUTH)
     assert len(_rows()) == 1
-    monkeypatch.setattr(app.state, "box_match", False)
+    monkeypatch.setitem(app.state._state, "box_match", False)  # State 는 칸을 _state 사전에 둔다 — pytest 9.2 의 setattr 되돌리기는 __dict__ 에 없던 칸을 지운다(#10644)
     assert client.get("/api/me", headers=AUTH).json()["portal_pat"] is None
 
 

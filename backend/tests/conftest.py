@@ -105,7 +105,7 @@ def session_data_dir() -> Path:
 def client(session_data_dir):
     """lifespan(store.open+migrate, MCP session_manager) 이 켜진 TestClient.
 
-    FastMCP 의 StreamableHTTPSessionManager.run() 은 인스턴스당 1회만 허용되므로
+    MCP SDK 의 StreamableHTTPSessionManager.run() 은 인스턴스당 1회만 허용되므로
     세션 스코프 하나로만 연다(P0 테스트는 전부 읽기 전용).
     """
     from fastapi.testclient import TestClient

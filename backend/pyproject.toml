@@ -4,9 +4,10 @@ version = "0.1.0"
 description = "설계 IR 스냅샷·diff 위에서 HW/XD 전문가 패널이 리스크·개선·성격을 판정하고 등록부로 누적하는 HEAX 앱 (FastAPI + MCP streamable HTTP)"
 requires-python = ">=3.12"
 dependencies = [
-    # mcp<2 핀: 2.0.0 은 FastMCP(mcp.server.fastmcp) 를 제거해 이 코드와 비호환.
-    # hermetic SIF(PYTHONNOUSERSITE=1)에서 상한 없으면 mcp 2.0 이 깔려 크래시. (thermal_shock·materialtwin·laminate 동일)
-    "mcp>=1.10,<2",
+    # SDK 2.x — MCPServer 가 옛 세대(initialize — 게이트웨이)와 2026-07-28 세대(요청마다 _meta)를 한 자리에서 받는다(HWAXPortal
+    # docs/mcp-modernize M1 2단계). 2.3 아래는 거절 꼴 · 두 세대 확인을 하지 않은 판이고, 3.0 은 API 가 다시 바뀔 수 있어 막는다
+    # (hermetic SIF 는 PYTHONNOUSERSITE=1 이라 상한이 없으면 새 메이저가 깔린다).
+    "mcp>=2.3,<3",
     "fastapi>=0.110",
     "uvicorn[standard]>=0.27",
     "pydantic>=2.7",
@@ -25,6 +26,9 @@ test = [
     "anyio>=4",
     "jsonschema>=4.21",
     "ruff>=0.5",
+    # 포털 요청 모델로 러너 본문을 검증하는 배선 시험 넷(tests/test_wiring_regressions.py)이 포털의 이 의존을 부른다 — mcp 1.x 가 딸려
+    # 깔던 것이라 2.x 로 옮기며 빠지면 그 넷이 조용히 건너뛴다.
+    "pydantic-settings>=2",
 ]
 
 [project.scripts]

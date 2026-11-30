@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 import pytest
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 import app.mcp_server as srv
 from app import config, entry, routes
@@ -45,7 +45,7 @@ DESC_MIN, DESC_MAX = 150, 1500        # contract C1 상한(웹 챗 바인딩 상
 def _all_tools() -> list:
     """기본 도구 + 스위치 뒤 도구(켠 서버에 올려 본다)."""
     tools = list(asyncio.run(srv.mcp.list_tools()))
-    fresh = FastMCP("switched")
+    fresh = MCPServer("switched")
     srv.register_switched_tools(fresh, dataclasses.replace(config.settings, risk_ra_report_draft=True))
     return tools + list(asyncio.run(fresh.list_tools()))
 
@@ -54,20 +54,20 @@ def test_모든_도구에_네_표지가_참거짓으로_있다():
     for t in _all_tools():
         a = t.annotations
         assert a is not None, t.name
-        hints = (a.readOnlyHint, a.destructiveHint, a.idempotentHint, a.openWorldHint)
+        hints = (a.read_only_hint, a.destructive_hint, a.idempotent_hint, a.open_world_hint)
         assert all(isinstance(h, bool) for h in hints), (t.name, hints)
 
 
 def test_표지는_코드로_확인한_판정_그대로다():
     tools = {t.name: t.annotations for t in _all_tools()}
     assert len(tools) == 54
-    assert {n for n, a in tools.items() if a.readOnlyHint} == READ
+    assert {n for n, a in tools.items() if a.read_only_hint} == READ
     writes = set(tools) - READ
-    assert {n for n in writes if tools[n].destructiveHint} == DESTRUCTIVE
-    assert {n for n in writes if not tools[n].idempotentHint} == NOT_IDEMPOTENT
-    assert {n for n, a in tools.items() if a.openWorldHint} == OPEN_WORLD
+    assert {n for n in writes if tools[n].destructive_hint} == DESTRUCTIVE
+    assert {n for n in writes if not tools[n].idempotent_hint} == NOT_IDEMPOTENT
+    assert {n for n, a in tools.items() if a.open_world_hint} == OPEN_WORLD
     for n in READ:          # 읽기는 파괴 · 반복 효과가 없다(스펙 — 읽기면 두 표지는 뜻이 없지만 게이트웨이는 destructiveHint 를 먼저 본다)
-        assert tools[n].destructiveHint is False and tools[n].idempotentHint is True, n
+        assert tools[n].destructive_hint is False and tools[n].idempotent_hint is True, n
 
 
 def test_쓰기라고_적은_도구는_쓰기_표지이고_읽기_전용이라고_적은_도구는_읽기다():
@@ -75,9 +75,9 @@ def test_쓰기라고_적은_도구는_쓰기_표지이고_읽기_전용이라�
     for t in _all_tools():
         head = t.description.strip()[:120]
         if "쓰기:" in head or "쓰기(" in head:
-            assert t.annotations.readOnlyHint is False, t.name
+            assert t.annotations.read_only_hint is False, t.name
         if "읽기 전용" in head:
-            assert t.annotations.readOnlyHint is True, t.name
+            assert t.annotations.read_only_hint is True, t.name
 
 
 def test_패널_브리프는_이름과_달리_원장에_동결을_적는다():
@@ -86,7 +86,7 @@ def test_패널_브리프는_이름과_달리_원장에_동결을_적는다():
     src = inspect.getsource(routes.brief_by_token)
     assert "freeze_brief" in src and "store.tx()" in src
     ann = {t.name: t.annotations for t in _all_tools()}["risk_get_brief"]
-    assert ann.readOnlyHint is False and ann.destructiveHint is False
+    assert ann.read_only_hint is False and ann.destructive_hint is False
 
 
 def test_HE팀_리스크_운영자_목록과_어긋나지_않는다():
@@ -98,7 +98,7 @@ def test_HE팀_리스크_운영자_목록과_어긋나지_않는다():
     gated = {*p["writes"], *p["confirm"], *(t for o in p.get("optional") or [] for t in (o.get("writes") or []) + (o.get("confirm") or []))}
     ann = {t.name: t.annotations for t in _all_tools()}
     assert gated and gated <= set(ann), sorted(gated - set(ann))
-    assert not [n for n in gated if ann[n].readOnlyHint], "운영자 목록의 쓰기를 읽기로 표시했다"
+    assert not [n for n in gated if ann[n].read_only_hint], "운영자 목록의 쓰기를 읽기로 표시했다"
 
 
 def test_게이트웨이_읽기_목록과_닫기_목록과_어긋나지_않는다():
@@ -107,8 +107,8 @@ def test_게이트웨이_읽기_목록과_닫기_목록과_어긋나지_않는�
     doc = json.loads(READ_TOOLS.read_text(encoding="utf-8"))
     mine = lambda key: [k.split(":", 1)[1] for k in doc.get(key) or [] if k.startswith(BACKEND + ":")]  # noqa: E731
     ann = {t.name: t.annotations for t in _all_tools()}
-    assert all(ann[n].readOnlyHint for n in mine("tools")), mine("tools")
-    assert not [n for n in mine("deny") if ann[n].readOnlyHint], mine("deny")
+    assert all(ann[n].read_only_hint for n in mine("tools")), mine("tools")
+    assert not [n for n in mine("deny") if ann[n].read_only_hint], mine("deny")
 
 
 def test_설명_길이는_계약_범위_안이고_이력_번호를_싣지_않는다():
@@ -122,12 +122,12 @@ def test_설명_길이는_계약_범위_안이고_이력_번호를_싣지_않는
 
 def test_모든_인자에_설명이_있다_스위치_뒤_도구까지():
     for t in _all_tools():
-        for arg, prop in (t.inputSchema.get("properties") or {}).items():
+        for arg, prop in (t.input_schema.get("properties") or {}).items():
             assert str(prop.get("description") or "").strip(), f"{t.name}.{arg}"
 
 
 def _schema(tool: str, arg: str) -> dict:
-    return {t.name: t for t in _all_tools()}[tool].inputSchema["properties"][arg]
+    return {t.name: t for t in _all_tools()}[tool].input_schema["properties"][arg]
 
 
 # (도구, 인자, 코드가 받는 값) — 허용값은 검사하는 코드의 상수에서 읽는다. 선택 인자는 null 도 싣는다.
@@ -163,10 +163,10 @@ def test_상수가_없는_허용값은_검사하는_줄과_같다():
 
 
 def test_허용값은_스키마에만_있고_밖의_값은_앱의_오류_그대로다():
-    """enum 은 클라이언트 안내다 — 서버는 종전대로 앱 함수가 거절하고 앱의 오류 낱말 · 허용값을 준다(FastMCP 의 칸 검증 글이 아니다)."""
+    """enum 은 클라이언트 안내다 — 서버는 종전대로 앱 함수가 거절하고 앱의 오류 낱말 · 허용값을 준다(SDK 의 칸 검증 글이 아니다)."""
     res = asyncio.run(srv.mcp.call_tool("risk_taxonomy", {"part": "nope"}))
-    content = res[0] if isinstance(res, tuple) else res
-    body = json.loads(content[0].text)
+    assert res.is_error is False                    # 앱의 거절은 정상 결과의 오류 dict 다(isError 아님)
+    body = json.loads(res.content[0].text)
     assert body["error"] == "E100" and "nope" in body["message"]
 
 

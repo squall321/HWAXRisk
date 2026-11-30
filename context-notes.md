@@ -6577,6 +6577,46 @@ L5 · L6 · L7 · L8 이고, 나머지(H1 · M1 · M2 · M6~M9 · L1~L3 · L9 ·
 - DR-16 알고 둔 것 — 문이 켜진 박스에서는 보기 권한 사람에게도 `/me` 를 한 번 묻는다(상태 줄의 「열리지 않을 수 있다」 곁말에 쓴다). 「새 판」 까닭
   줄은 다시 누를 때까지 남는다(「다시 내기」 로는 지우지 않는다).
 
+## 2026-11-29 MCP SDK 2.x — MCPServer · 두 세대 · 세션 없음(HWAXPortal docs/mcp-modernize M1 2단계, 가지 wt1129/sdk2)
+
+> `mcp>=1.10,<2`(FastMCP) → `mcp>=2.3,<3`(`MCPServer`). 같은 /mcp 에서 옛 세대(initialize — 게이트웨이 · 포털)와 2026-07-28 세대(요청마다
+> `_meta` · 머리 셋)를 받는다. 따라간 길은 DocForge `d427b1f`. 서비스 재기동 · SIF 빌드 · main 병합은 하지 않았다(포털 세션 몫).
+
+- S2-1 **이 앱은 세션을 쥐고 있었다.** 포털 `docs/mcp-modernize/PLAN.md` 의 표는 이 앱을 「stateless(이미)」 로 적었지만, 1.x 생성자에
+  `stateless_http` 가 없어 initialize 마다 `mcp-session-id` 를 냈다(시험 셋이 그 번호를 단언했다). 이번에 `http_app()` 이 `stateless_http=True` 로
+  짓는다 — 1단계(1.x stateless)를 건너 바로 2단계다. 세 시험은 「세션 번호가 없다」 로 바꿨다.
+- S2-2 **요청은 서버 미들웨어가 ContextVar 에 담는다.** 2.x 에는 1.x 의 `mcp.get_context()` 가 없고 요청은 도구가 `Context` 인자로 받아야 보인다.
+  도구 52종의 시그니처와 시험의 `srv._request` 대역을 그대로 두려고 `mcp.middleware` 에 `_remember_request` 를 달아 처리기 둘레에서 `_REQUEST` 에
+  담는다(게이트웨이 2.x 도 처리기 둘레에서 문맥을 세운다 — ASGI 층이 아니다). 미들웨어는 2.x 에서 provisional 이라 마이너 판에서 꼴이 바뀔 수 있다 —
+  그 자리는 두 세대 신원 시험(`test_mcp_entry` 의 옛 세대 · 새 세대 둘)이 지킨다. 변이(미들웨어 빼기)에서 그 둘이 붉어지는 것을 봤다.
+- S2-3 **동기 도구는 2.x 가 일꾼 스레드에서 부른다**(1.x 는 이벤트 루프 위). anyio 가 컨텍스트를 넘겨 `_request()` 가 그대로 보인다(새 세대 신원
+  시험의 risk_list_projects). 원장은 REST 스레드풀과 이미 함께 쓰므로 새 경합은 아니다. 입구 도구(async)의 명시 스레드는 그대로다.
+- S2-4 **거절 꼴은 바꾸지 않았다.** 앱 거절은 isError 가 아닌 결과의 `{error, message, detail?}` JSON 이다 — DocForge 는 isError 로 바꿨지만 이 앱은
+  엔진 좌석 · 러너(runner.py 의 not_visible 주석) · 포털이 이 꼴을 읽는다. 2.3.0 의 ToolError 머리(「Error executing tool <이름>: 」)는 이 길에 없다
+  (`_guarded` 가 dict 를 돌려준다). SDK 의 인자 검증 실패만 isError 이고 그 머리로 시작한다(새 시험이 둘 다 본다).
+- S2-5 **전선은 바이트까지 같다.** 1.29.1 과 2.3.0 으로 옛 세대 tools/list(52 + 스위치 뒤 2)와 호출 결과(성공 · 거절)를 떠서 견줬다 — 칸 차이 0
+  (설명 · inputSchema · annotations 넷 · outputSchema 없음 · 본문 글). 새 세대는 같은 목록에 결과마다 `resultType: complete` 가 붙는다.
+- S2-6 **2.x 파이썬 칸은 snake_case 다.** 표지는 `read_only_hint` 등으로 만든다(2.3 은 camelCase 키워드도 받지만 쓰지 않는다 — 전선 열쇠는 그대로
+  readOnlyHint 등). 시험의 `t.inputSchema` · `a.readOnlyHint` 는 2.x 에서 AttributeError 라 `input_schema` · `read_only_hint` 로, `MCPServer.call_tool`
+  은 CallToolResult 라 `.content` 로 고쳤다. 전선 열쇠는 새 시험 `test_mcp_sdk2.py` 가 본다(표지 단 도구 52 · 읽기 29 · 열쇠 넷).
+- S2-7 **가짜 서버 둘.** 게이트웨이 대조 스크립트의 가짜 게이트웨이(`tests/rr/test_gateway_check.py`)는 2.x 저수준 `Server(on_list_tools, on_call_tool)`
+  로 — 세션 방식은 종전대로 둬서 스크립트의 세션 길을 계속 본다. 리허설 하네스(`tests/synth/rehearsal_d.py`)의 게이트웨이 대역은 `MCPServer` +
+  `ToolError`(2.x 는 ValueError 의 글을 가려 엔진이 'agent not found' 를 못 본다 — ToolError 는 1.x 가 ValueError 에 내던 글과 같다), 하네스의 MCP
+  클라이언트는 httpx2 + `streamable_http_client`(2-튜플). 리허설 전체(프로세스 다섯 · 약 4.5분)는 돌리지 않았다 — 카드 대조 사슬은 바꾸지 않았고,
+  게이트웨이 대역만 빈 포트에 띄워 2.x 클라이언트 두 세대로 목록 · 호출 · 모르는 이름 거절 글을 봤다.
+- S2-8 **시험 venv 둘.** mcp 1.x 가 딸려 깔던 `pydantic-settings` 가 빠져 포털 모델 배선 시험 넷(test_wiring_regressions)이 조용히 건너뛰었다 → test
+  extras 에 넣었다(`httpx-sse` 도 빠졌지만 쓰는 곳이 없다). 새 venv 에 깔린 pytest 9.2 는 `monkeypatch.setattr` 되돌리기가 starlette State 의 칸을
+  지운다(pytest #10644 — `__dict__` 에 없던 칸으로 본다) → 뒤 시험이 `app.state.box_match` 없음으로 붉었다. 그 둘(test_me · test_runlock)을
+  `setitem(State._state, …)` 으로 바꿨다(따로 커밋 — SDK 와 무관하다).
+- S2-9 **SIF 빌드 훅.** `backend/scripts/heaxhub-build.sh` 의 hermetic 확인이 `mcp.server.fastmcp` 를 import 해 2.x 에서는 빌드가 깨진다 →
+  `mcp.server.mcpserver` · `httpx2` 로. 새로 드는 것 httpx2 · httpcore2 · mcp-types · opentelemetry-api · truststore, 빠지는 것 httpx-sse ·
+  pydantic-settings. 상한 없는 fastapi · starlette · uvicorn 도 새 판이 깔린다(시험 venv 0.165 · 1.10 · 0.55 — 전체 시험은 그 판으로 돌았다).
+  요청 본문 상한 4 MiB(413)는 1.29.1 에도 있던 값이라 동작이 같다(실측 — 5 MiB 는 두 판 모두 413).
+- S2-10 **확인.** 전체 시험 — 고치기 전(main venv · mcp 1.29.1) 4,922 통과 · xfail 4 · 실패 0(묶음 넷 rc 0), 고친 뒤(새 venv · mcp 2.3.0) 4,932 통과 · xfail 4 · 실패 0(새 시험 열 — test_mcp_sdk2 아홉 · 새 세대 신원 하나, 묶음 넷 rc 0). 끝에서 끝 — 빈 포트에 가지 판을
+  `--root-path /apps/hwax_risk` 로 띄워 게이트웨이 venv 의 2.3.0 클라이언트(legacy → 2025-11-25 · auto → 2026-07-28)와 에이전트 서버 venv 의 1.28
+  클라이언트(initialize 2025-11-25 · 세션 번호 없음)로 각각 tools/list 52(표지 52 · 읽기 29) · risk_taxonomy · 거절 본문 JSON. 접두를 단 길
+  (`/apps/hwax_risk/mcp`)은 1.x 판도 받지 않는다(허브 Caddy 가 접두를 떼고 넘긴다) — 같다.
+
 ## 2026-11-30 포털 상호작용 원장의 읽기 창구(포털 docs/interaction-data S7, 가지 wt1130/ix-read)
 
 사용자 결정(11-30) — **지금 짓고 꺼 둔다.** 켜기는 회사 규정 확인 뒤 포털 상호작용 수집(INTERACTIONS_ENABLED)을 켤 때 함께다.

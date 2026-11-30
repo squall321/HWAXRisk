@@ -148,16 +148,16 @@ def test_the_door_is_off_by_default_and_then_nothing_changes(risk_store, monkeyp
 def test_the_two_mcp_tools_are_listed_only_when_the_switch_is_on_and_pass_the_delegate_door(store, monkeypatch):
     """두 도구는 켠 박스에서만 등록된다(꺼진 박스의 tools/list 는 종전과 같다 — tests/test_mcp_tools 의 TOOL_NAMES). 원장을 쓰는 도구라 위임으로
     확인된 사람만 부른다 — 박스 신원 · 위임 표지 없는 신원은 delegation_required 다(포털은 게이트웨이의 사람별 위임으로 부른다)."""
-    from mcp.server.fastmcp import FastMCP
+    from mcp.server.mcpserver import MCPServer
 
-    fresh = FastMCP("switched")
+    fresh = MCPServer("switched")
     assert srv.register_switched_tools(fresh, config.settings) == ["risk_report_ra_material", "risk_report_ra_record"]
     tools = {t.name: t for t in asyncio.run(fresh.list_tools())}
-    assert set(tools["risk_report_ra_material"].inputSchema["properties"]) == {"target_key", "version"}
-    assert set(tools["risk_report_ra_record"].inputSchema["properties"]) == {
+    assert set(tools["risk_report_ra_material"].input_schema["properties"]) == {"target_key", "version"}
+    assert set(tools["risk_report_ra_record"].input_schema["properties"]) == {
         "target_key", "report_uid", "report_id", "url", "pages_sent", "error_reason", "error_text", "outcome_unknown"}
-    assert all(p.get("description") for t in tools.values() for p in t.inputSchema["properties"].values())
-    assert srv.register_switched_tools(FastMCP("off"), dataclasses.replace(config.settings, risk_ra_report_draft=False)) == []
+    assert all(p.get("description") for t in tools.values() for p in t.input_schema["properties"].values())
+    assert srv.register_switched_tools(MCPServer("off"), dataclasses.replace(config.settings, risk_ra_report_draft=False)) == []
 
     uid = _seed(store)
     for plain in (factories.ident(OWNER), dataclasses.replace(_delegate(OWNER), delegated=False), identity.ANONYMOUS):

@@ -199,7 +199,7 @@ def test_risk_start_job_carries_the_two_arguments_and_the_egress_warning(store, 
 
     tools = {t.name: t for t in asyncio.run(srv.mcp.list_tools())}
     tool = tools["risk_start_job"]
-    assert {"llm", "consent_external"} <= set(tool.inputSchema["properties"])
+    assert {"llm", "consent_external"} <= set(tool.input_schema["properties"])
     assert EGRESS in tool.description and "consent_external=true" in tool.description
     assert "동의를 받은 뒤에만" in tool.description and "external_worker" in tool.description
     key = rig.target(store)

@@ -40,7 +40,7 @@ pnpm install            # pnpm 10 · node 20, pnpm-lock.yaml 은 커밋 대상
 pnpm build              # frontend/dist 생성(.gitignore)
 ```
 
-Python ≥ 3.12. `mcp` 는 `>=1.10,<2` 로 핀한다(2.0 은 FastMCP 를 제거해 비호환). `httpx` 는 런타임 의존성이다(신원 되묻기·포털 PAT 검증).
+Python ≥ 3.12. `mcp` 는 `>=2.3,<3` 으로 핀한다(SDK 2.x `MCPServer` — 옛 세대(initialize)와 2026-07-28 세대를 한 자리에서, 세션 없음). `httpx` 는 런타임 의존성이다(신원 되묻기·포털 PAT 검증).
 
 ## 실행
 

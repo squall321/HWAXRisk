@@ -41,10 +41,10 @@ def _issue(synth) -> dict:
 
 
 def _wire(target_key: str, token: str) -> str:
-    """게이트웨이가 Claude Code 에 넘기는 글 — FastMCP 가 실제로 낸 text 블록(이 도구는 구조화 출력이 없다)."""
-    blocks = asyncio.run(srv.mcp.call_tool("risk_get_brief", {"target_key": target_key, "brief_token": token}))
-    assert isinstance(blocks, list) and len(blocks) == 1, blocks
-    return blocks[0].text
+    """게이트웨이가 Claude Code 에 넘기는 글 — SDK 가 실제로 낸 text 블록(이 도구는 구조화 출력이 없다)."""
+    res = asyncio.run(srv.mcp.call_tool("risk_get_brief", {"target_key": target_key, "brief_token": token}))
+    assert len(res.content) == 1 and res.structured_content is None, res
+    return res.content[0].text
 
 
 def test_the_brief_fits_the_mcp_result_limit_of_claude_code(risk_store, monkeypatch):

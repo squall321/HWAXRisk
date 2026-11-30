@@ -16,7 +16,7 @@ from app import config, engine_client, identity, ra_client, review_quality, revi
 from app.errors import AppError
 from app.interactions_feed import router as interactions_router
 from app.ledger_routes import router as ledger_router
-from app.mcp_server import mcp
+from app.mcp_server import http_app, mcp
 from app.risk_store import close_store, get_store
 from app.routes import PAT_MIN_REMAINING_S, PORTAL_PAT_WANTED, router as api_router
 from app.runlock import RunnerLock
@@ -292,9 +292,9 @@ app.include_router(interactions_router)    # 포털 상호작용 원장 읽기 �
 # 메인 라우터에 그대로 이식하면 리다이렉트 없이 exact '/mcp' 로 매칭된다(MaterialTwinWeb 패턴).
 # app.mount('/mcp', …) 는 Mount 특성상 슬래시 없는 /mcp 를 307 으로 돌려 MCP 클라이언트·게이트웨이가 못 따라가고(실측),
 # mount('/', mcp_app) 는 아래 StaticFiles('/') 와 공존할 수 없어 둘 다 쓰지 않는다.
-# session_manager 는 인스턴스에 캐시되고 run() 은 1회용이라 streamable_http_app() 호출 전에 리셋한다.
-mcp._session_manager = None
-for _route in mcp.streamable_http_app().routes:
+# 전송 인자(세션 없음 · DNS rebinding 끔)는 http_app() 한 곳에 있다. SDK 2.x 는 부를 때마다 새 세션 매니저를 지어 mcp.session_manager 로
+# 내놓는다(1.x 처럼 캐시를 비울 일이 없다) — lifespan 이 그것을 run() 한다.
+for _route in http_app().routes:
     app.router.routes.append(_route)
 
 # 정적 프런트엔드는 항상 마지막에 '/' 로 마운트한다(있을 때만).
