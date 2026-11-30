@@ -1,5 +1,5 @@
 # 게이트웨이 대조 스크립트(scripts/rr_gateway_check.py)가 기대 목록을 실제 mcp_server.py 에서 읽고, 가짜 게이트웨이(/tools-map·MCP)에 종료 0·2·3 을 가르는지 본다
-"""가짜 게이트웨이는 실제 MCP SDK 의 streamable HTTP 서버다 — FastMCP 의 저수준 서버에 tools/list·tools/call 을 다는 꼴이 실제 게이트웨이와
+"""가짜 게이트웨이는 실제 MCP SDK 의 streamable HTTP 서버다 — SDK 2.x 저수준 Server 에 tools/list·tools/call 처리기를 다는 꼴이 실제 게이트웨이와
 같고, 빈 루프백 포트에 uvicorn 으로 띄운다. 스크립트의 MCP 클라이언트는 손으로 짠 것이라 그 짝까지 손으로 짜면 둘이 같이 틀려도 통과한다.
 호출의 답(`not_visible`)은 실제 앱 도구(`app.mcp_server`)가 낸 글을 그대로 싣는다(게이트웨이는 앱의 답을 그대로 넘긴다).
 실 게이트웨이(9110)는 부르지 않는다 — 세션 가드가 그 포트를 거절하고, 새 프로세스에는 주소를 늘 이 가짜로 명시한다.
@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 import uvicorn
 from mcp import types
-from mcp.server.fastmcp import FastMCP
+from mcp.server.lowlevel import Server
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -57,26 +57,23 @@ class FakeGateway:
     def __init__(self, answer: list) -> None:
         self._default_answer = answer
         self.reset()
-        fm = FastMCP("fake-gateway")
-        fm.settings.transport_security = TransportSecuritySettings(enable_dns_rebinding_protection=False)
-        low = fm._mcp_server
 
-        @low.list_tools()
-        async def _list_tools() -> list[types.Tool]:
-            return [types.Tool(name=n, description="가짜", inputSchema={"type": "object"}) for n in self.listed]
+        async def _list_tools(_ctx, _params) -> types.ListToolsResult:
+            return types.ListToolsResult(tools=[types.Tool(name=n, description="가짜", input_schema={"type": "object"}) for n in self.listed])
 
-        @low.call_tool(validate_input=False)
-        async def _call_tool(name: str, arguments: dict):
+        async def _call_tool(_ctx, params: types.CallToolRequestParams) -> types.CallToolResult:
+            name, arguments = params.name, params.arguments
             self.calls.append((name, dict(arguments or {})))
             if name not in self.listed:          # 실제 게이트웨이의 route 에 없는 이름
-                return types.CallToolResult(content=[types.TextContent(type="text", text=f"unknown tool: {name}")], isError=True)
-            if name in self.app_lacks:           # 게이트웨이는 지난 목록으로 알지만 지금 앱(FastMCP)은 모른다
+                return types.CallToolResult(content=[types.TextContent(type="text", text=f"unknown tool: {name}")], is_error=True)
+            if name in self.app_lacks:           # 게이트웨이는 지난 목록으로 알지만 지금 앱(SDK 서버)은 모른다
                 original = name.split("heaxhwax_risk_", 1)[-1]
                 return types.CallToolResult(content=[types.TextContent(type="text", text=f"Unknown tool: {original}")],
-                                            isError=True)
+                                            is_error=True)
             return self.answer
 
-        star = fm.streamable_http_app()
+        low = Server("fake-gateway", on_list_tools=_list_tools, on_call_tool=_call_tool)
+        star = low.streamable_http_app(transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
         star.router.routes.insert(0, Route("/tools-map", self._tools_map))
         self.app = self._guard(star)
 
@@ -129,10 +126,10 @@ class FakeGateway:
 
 @pytest.fixture(scope="module")
 def real_answer() -> list:
-    """실제 앱 도구가 없는 대상 키에 내는 답(FastMCP 가 와이어에 싣는 내용 그대로)."""
+    """실제 앱 도구가 없는 대상 키에 내는 답(SDK 가 와이어에 싣는 CallToolResult 그대로)."""
     get_store()
     answer = asyncio.run(srv.mcp.call_tool(check.PROBE_TOOL, check.PROBE_ARGS))
-    assert '"not_visible"' in answer[0].text
+    assert '"not_visible"' in answer.content[0].text and answer.is_error is False
     return answer
 
 
@@ -280,7 +277,7 @@ def test_리스크_앱_도구가_하나도_안_보이면_2(gw, monkeypatch, caps
 def test_호출_답이_not_visible_도_unknown_tool_도_아니면_2(gw, monkeypatch, capsys):
     monkeypatch.setenv("HWAX_GATEWAY_PAT", PAT)
     gw.answer = types.CallToolResult(content=[types.TextContent(type="text", text="forbidden: risk_get_units — 권한 없음")],
-                                     isError=True)
+                                     is_error=True)
     rc, out = _run(capsys)
     assert rc == 2, out
     assert "not_visible 도 unknown tool 도 아니다" in out and "forbidden" in out

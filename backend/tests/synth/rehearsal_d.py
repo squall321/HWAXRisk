@@ -8,7 +8,7 @@
 그 venv 는 `<리포>/.venv` · `<리포>/backend/.venv` 가 기본이고 `--agent-python` · `--portal-python` 으로 바꾼다.
 
 무엇을 띄우나 — 프로세스 다섯(이 하네스 · 가짜 LLM · 에이전트 서버 · 포털 · 리스크 앱). 하네스 안에 스레드 셋을 둔다.
-  게이트웨이 대역 — FastMCP(get_agent_session · list_records · get_record)로 에이전트 서버 시험 고정물의 카드를 준다(엔진의 팩 빌더가
+  게이트웨이 대역 — MCP SDK 2.x MCPServer(get_agent_session · list_records · get_record)로 에이전트 서버 시험 고정물의 카드를 준다(엔진의 팩 빌더가
                    `_tools_by_name` 으로 붙는 자리). 요청마다 Authorization 을 적는다.
   heax 대역·싱크 — 리스크 앱의 신원 되묻기(`/api/v1/auth/me`)에 웹 토큰으로 답하고, 그 밖의 길(게이트웨이·AIDataHub)은 적고 503 이다.
   포털 앞 기록기 — 리스크 앱 → 포털 사이의 투명 중계. 요청마다 Authorization 을 적는다(서비스 PAT 가 실렸는지 보는 자리).
@@ -259,10 +259,12 @@ def gateway_app(rec: Recorder, catalog: dict[str, list[str]], records: dict[str,
     """에이전트 서버 MCP 설정이 가리키는 게이트웨이 대역 — 엔진 팩 빌더의 도구 셋(card_review.PACK_TOOLS).
 
     `catalog` 은 전문가 키 → 그 전문가 카드의 record id 다(빈 목록 = 카드 0장). 모르는 전문가는 'agent not found' 다.
-    tests/test_card_review_pack.py 의 게이트웨이 대역과 같은 모양(FastMCP stateless · 경로 '/')이다."""
-    from mcp.server.fastmcp import FastMCP
+    tests/test_card_review_pack.py 의 게이트웨이 대역과 같은 모양(stateless · 경로 '/')이다. SDK 2.x 는 ValueError 의 글을 가리므로(「Error
+    executing tool <이름>」 만) 모르는 이름은 ToolError 로 낸다 — 1.x 가 ValueError 에 내던 글(머리 + 까닭)과 같다."""
+    from mcp.server.mcpserver import MCPServer
+    from mcp.server.mcpserver.exceptions import ToolError
 
-    mcp = FastMCP("rehearsal-gateway", stateless_http=True, streamable_http_path="/")
+    mcp = MCPServer("rehearsal-gateway")
 
     def summary(r: dict) -> dict:
         return {k: r.get(k) for k in ("id", "title", "data_type", "team", "group", "year", "doc_type", "tags", "agents", "summary")}
@@ -272,7 +274,7 @@ def gateway_app(rec: Recorder, catalog: dict[str, list[str]], records: dict[str,
         """역할."""
         rec.note("gateway_tool", "CALL", "get_agent_session", "", agent=agent_type)
         if agent_type not in catalog:
-            raise ValueError(f"agent not found: {agent_type}")
+            raise ToolError(f"agent not found: {agent_type}")
         return {"agent_type": agent_type, "name": f"리허설 {agent_type}",
                 "description": f"리허설 역할 — {agent_type} 의 관점으로 변경 단위를 카드와 맞대어 본다.",
                 "system_prompt": "역할", "retrieval_config": {}, "response_config": {}, "sample_queries": [],
@@ -292,10 +294,10 @@ def gateway_app(rec: Recorder, catalog: dict[str, list[str]], records: dict[str,
         """한 장."""
         rec.note("gateway_tool", "CALL", "get_record", "", record_id=record_id)
         if record_id not in records:
-            raise ValueError(f"record not found: {record_id}")
+            raise ToolError(f"record not found: {record_id}")
         return records[record_id]
 
-    inner = mcp.streamable_http_app()
+    inner = mcp.streamable_http_app(stateless_http=True, streamable_http_path="/")
 
     async def gate(scope, receive, send):
         if scope["type"] == "http":
@@ -902,21 +904,24 @@ class Rehearsal:
         assertion = r.json()["access_token"]
 
         async def go() -> dict:
+            # SDK 2.x 클라이언트 — 전송은 httpx2 클라이언트만 받는다(머리 · 한도는 거기에 — 1.x streamablehttp_client 의 timeout ·
+            # sse_read_timeout 과 같은 뜻), 게이트웨이처럼 옛 세대(initialize)로 붙는다.
+            import httpx2
             from mcp import ClientSession
-            from mcp.client.streamable_http import streamablehttp_client
+            from mcp.client.streamable_http import streamable_http_client
 
-            async with streamablehttp_client(self.url("risk") + "/mcp", headers={"x-heax-sso-assertion": assertion},
-                                             timeout=60, sse_read_timeout=300) as (read, write, _):
-                async with ClientSession(read, write) as session:
-                    await session.initialize()
-                    res = await session.call_tool(tool, arguments)
-            if res.structuredContent is not None and not ("result" in res.structuredContent and len(res.structuredContent) == 1):
-                return dict(res.structuredContent)
+            async with httpx2.AsyncClient(headers={"x-heax-sso-assertion": assertion}, timeout=httpx2.Timeout(60, read=300)) as hc:
+                async with streamable_http_client(self.url("risk") + "/mcp", http_client=hc) as (read, write):
+                    async with ClientSession(read, write) as session:
+                        await session.initialize()
+                        res = await session.call_tool(tool, arguments)
+            if res.structured_content is not None and not ("result" in res.structured_content and len(res.structured_content) == 1):
+                return dict(res.structured_content)
             text = "".join(getattr(c, "text", "") for c in res.content)
             try:
                 value = json.loads(text)
             except ValueError:
-                return {"raw": text[:500], "is_error": res.isError}
+                return {"raw": text[:500], "is_error": res.is_error}
             return value if isinstance(value, dict) else {"value": value}
 
         return asyncio.run(go())

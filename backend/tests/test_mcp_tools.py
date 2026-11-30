@@ -1,4 +1,4 @@
-# FastMCP 도구 이름·시그니처 고정 · 없는 id 는 예외 대신 오류 dict · tier A 는 웹 전용 + 이식된 exact Route('/mcp')(initialize·307 아님)
+# MCP 도구 이름·시그니처 고정 · 없는 id 는 예외 대신 오류 dict · tier A 는 웹 전용 + 이식된 exact Route('/mcp')(initialize·307 아님)
 from __future__ import annotations
 
 import asyncio
@@ -172,16 +172,11 @@ def _direct(name: str, args: dict) -> dict:
 
 
 def _call_via_mcp(name: str, args: dict | None = None) -> dict:
-    """FastMCP.call_tool 결과를 dict 로 정규화 — 버전에 따라 list[Content] 또는 (content, structured) 튜플."""
+    """MCPServer.call_tool 결과(CallToolResult)를 dict 로 — 이 앱의 도구는 구조화 출력이 없어 본문 글(JSON) 하나다."""
     res = asyncio.run(srv.mcp.call_tool(name, args or {}))
-    if isinstance(res, tuple):
-        content, structured = res
-        if isinstance(structured, dict) and structured:
-            return structured.get("result", structured)
-        res = content
-    if isinstance(res, dict):
-        return res
-    return json.loads(res[0].text)
+    if res.structured_content:
+        return res.structured_content.get("result", res.structured_content)
+    return json.loads(res.content[0].text)
 
 
 def test_tools_registered_in_order():
@@ -198,19 +193,19 @@ def test_server_name():
 
 def test_signatures_follow_plan():
     tools = {t.name: t for t in asyncio.run(srv.mcp.list_tools())}
-    props = lambda n: tools[n].inputSchema["properties"]  # noqa: E731
+    props = lambda n: tools[n].input_schema["properties"]  # noqa: E731
     # 읽기 4종에는 actor 가 없다 — 범위는 도달한 Authorization 이 정하고 자칭 문자열은 신원이 아니다(§8.2.5).
     # 상한(500·200·100) 뒤를 이어 받는 offset 은 선택 인자다(절단 전수 조사 M1).
     assert set(props("risk_get_snapshot")) == {"snapshot_id", "part", "offset"}
     # 변경 줄(part='lines')의 거름·이어 받기는 선택 인자다 — 종전 두 인자만 줘도 같은 응답이다(WP1 S14).
     assert set(props("risk_get_diff")) == {"diff_id", "part", "change_kind", "q", "offset", "limit"}
-    assert set(tools["risk_get_diff"].inputSchema["required"]) == {"diff_id", "part"}
+    assert set(tools["risk_get_diff"].input_schema["required"]) == {"diff_id", "part"}
     # 등록부 — 주의 등급·단위 거름(재설계 M3 S3-10)은 선택 인자다.
     assert set(props("risk_get_registry")) == {"target_key", "status", "severity", "domain", "offset", "attention", "unit_id"}
     assert set(props("risk_claims_for_ref")) == {"ref", "offset"}
     assert set(props("risk_get_brief")) == {"target_key", "brief_token", "tier"}
     assert props("risk_get_brief")["tier"]["default"] == "B"
-    assert set(tools["risk_get_brief"].inputSchema["required"]) == {"target_key", "brief_token"}
+    assert set(tools["risk_get_brief"].input_schema["required"]) == {"target_key", "brief_token"}
     for name in ("risk_get_snapshot", "risk_get_diff", "risk_get_registry", "risk_claims_for_ref",
                  "risk_get_brief", "risk_list_projects", "risk_get_coverage", "risk_list_panels",
                  "risk_get_panel_transcript", "risk_taxonomy", "risk_get_precedents",
@@ -219,15 +214,15 @@ def test_signatures_follow_plan():
         assert "actor" not in set(props(name))
     # 검토 단위 — 대상 하나에 목록·단위 하나를 고르고, 나머지는 offset 으로 이어 받는다.
     assert set(props("risk_get_units")) == {"target_key", "unit_id", "part", "offset"}
-    assert set(tools["risk_get_units"].inputSchema["required"]) == {"target_key"}
+    assert set(tools["risk_get_units"].input_schema["required"]) == {"target_key"}
     assert props("risk_get_units")["part"]["default"] == "manifest"
     # 카드 대조 검토 — 셀은 거름 셋과 나눠 받기, 보고서는 전문가 하나의 쪽(part 기본 summary · page 1).
     assert set(props("risk_get_cells")) == {"target_key", "agent_key", "unit_id", "state", "limit", "offset", "job_id"}
-    assert set(tools["risk_get_cells"].inputSchema["required"]) == {"target_key"}
+    assert set(tools["risk_get_cells"].input_schema["required"]) == {"target_key"}
     assert (props("risk_get_cells")["limit"]["default"], props("risk_get_cells")["offset"]["default"]) == (200, 0)
     assert set(props("risk_get_expert_report")) == {"target_key", "agent_key", "part", "unit_id", "page", "version"}
     assert props("risk_get_expert_report")["version"]["default"] is None             # REST 와 같은 판 확인(R3B-13)
-    assert set(tools["risk_get_expert_report"].inputSchema["required"]) == {"target_key", "agent_key"}
+    assert set(tools["risk_get_expert_report"].input_schema["required"]) == {"target_key", "agent_key"}
     assert (props("risk_get_expert_report")["part"]["default"], props("risk_get_expert_report")["page"]["default"]) == (
         "summary", 1)
     # 쟁점·종합 보고서(M3 S3-10) — 쟁점은 거름 둘과 나눠 받기, 보고서는 판의 쪽(part 기본 summary · page 1 · version 대조).
@@ -236,7 +231,7 @@ def test_signatures_follow_plan():
     assert (props("risk_get_report")["part"]["default"], props("risk_get_report")["page"]["default"]) == ("summary", 1)
     # 주제로 찾기(과제 인사이트 그래프 M2b) — 거름은 전부 선택이고(다 비우면 SP 과제가 달린 과제 전부) 쪽은 limit · offset 이다.
     assert set(props("risk_find_projects_by_subject")) == {"sp_task", "round", "artifact_kind", "artifact_id", "limit", "offset"}
-    assert not tools["risk_find_projects_by_subject"].inputSchema.get("required")
+    assert not tools["risk_find_projects_by_subject"].input_schema.get("required")
     assert (props("risk_find_projects_by_subject")["limit"]["default"], props("risk_find_projects_by_subject")["offset"]["default"]) == (
         20, 0)
     assert "읽기 전용" in tools["risk_find_projects_by_subject"].description.strip()[:220]
@@ -255,15 +250,15 @@ def test_signatures_follow_plan():
     # 좌석에 못 간 근거 — hwax-risk-review.js 가 이 이름으로 싣는다. 선택 인자다(안 실어도 종전과 같다).
     assert submit["evidence_omitted"]["default"] is None
     # §8.2.5 표 — report_id 는 선택(`report_id?`)이다.
-    assert set(tools["risk_submit_panel_result"].inputSchema["required"]) == {
+    assert set(tools["risk_submit_panel_result"].input_schema["required"]) == {
         "panel_id", "engine", "decision_text", "turns", "actor"}
 
 
 def test_entry_tool_signatures():
     """입구 12종 — 신원은 도달한 자격이 정하므로 actor 가 없고, 비밀(PAT·토큰)을 인자로 받지 않는다."""
     tools = {t.name: t for t in asyncio.run(srv.mcp.list_tools())}
-    props = lambda n: set(tools[n].inputSchema["properties"])  # noqa: E731
-    required = lambda n: set(tools[n].inputSchema.get("required") or [])  # noqa: E731
+    props = lambda n: set(tools[n].input_schema["properties"])  # noqa: E731
+    required = lambda n: set(tools[n].input_schema.get("required") or [])  # noqa: E731
     for name in ENTRY_TOOLS:
         assert "actor" not in props(name), name
         assert not [p for p in props(name) if _SECRET_ARG.search(p)], (name, props(name))
@@ -288,7 +283,7 @@ def test_entry_tool_signatures():
     assert props("risk_start_job") == {"target_key", "tier", "consent", "modifiers", "user_memo", "concurrency", "mode",
                                        "scope", "llm", "consent_external", "exclude_evidence"}
     assert required("risk_start_job") == {"target_key"}
-    assert tools["risk_start_job"].inputSchema["properties"]["mode"]["default"] == "panels"
+    assert tools["risk_start_job"].input_schema["properties"]["mode"]["default"] == "panels"
     assert props("risk_job_action") == {"job_id", "action", "reason", "filter", "consent"}    # 실패 셀 처분(재설계 M3 C3-4) · 다시의 동의(MEDIUM 13)
     assert props("risk_repersist_panel") == {"panel_id", "discard"} and required("risk_repersist_panel") == {"panel_id"}
     # ECAD 보드 — job_id 는 null 이 뗀다는 뜻이라 기본값 없이 필수다(빠뜨려서 떼지 않게).
@@ -482,7 +477,7 @@ def test_mcp_initialize_at_exact_mcp_without_redirect(client):
         headers={"Accept": "application/json, text/event-stream", "Content-Type": "application/json"},
     )
     assert r.status_code == 200  # 307 이 아니어야 한다(Mount 였다면 /mcp → /mcp/ 리다이렉트).
-    assert r.headers.get("mcp-session-id")
+    assert "mcp-session-id" not in r.headers  # stateless — 세션 번호를 내지 않는다(SDK 2.x)
     assert '"protocolVersion"' in r.text
 
 
@@ -498,7 +493,8 @@ def _jsonrpc_result(r) -> dict:
 
 
 def test_http_tools_list_over_mcp_route(client):
-    """plan §9.1 통과 기준 13 — HTTP JSON-RPC 로 initialize → notifications/initialized → tools/list(세션 헤더 재사용) 7종."""
+    """plan §9.1 통과 기준 13 — HTTP JSON-RPC 로 initialize → notifications/initialized → tools/list. stateless 라 세션 번호가 없고
+    세션 머리 없이 부른다(게이트웨이 · 포털 꼴)."""
     headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
     r = client.post(
         "/mcp",
@@ -508,9 +504,7 @@ def test_http_tools_list_over_mcp_route(client):
         headers=headers,
     )
     assert r.status_code == 200
-    session_id = r.headers.get("mcp-session-id")
-    assert session_id
-    headers["mcp-session-id"] = session_id
+    assert "mcp-session-id" not in r.headers
 
     r = client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=headers)
     assert r.status_code in (200, 202)

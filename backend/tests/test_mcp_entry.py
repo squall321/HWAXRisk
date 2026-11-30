@@ -637,7 +637,7 @@ def _jsonrpc(client, payload: dict, headers: dict) -> dict:
 
 
 def test_the_identity_that_reached_mcp_owns_what_the_tool_writes(client, box):
-    """게이트웨이가 실은 서명 단언이 /mcp 요청 → FastMCP 요청 문맥 → 스레드 → 라우트 신원까지 닿는다."""
+    """게이트웨이가 실은 서명 단언이 /mcp 요청 → 서버 미들웨어가 담은 요청 → 스레드 → 라우트 신원까지 닿는다(세션 없이)."""
     base = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
 
     def session(extra: dict) -> dict:
@@ -645,8 +645,7 @@ def test_the_identity_that_reached_mcp_owns_what_the_tool_writes(client, box):
         r = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "pytest", "version": "0"}}},
             headers=headers)
-        assert r.status_code == 200
-        headers["mcp-session-id"] = r.headers["mcp-session-id"]
+        assert r.status_code == 200 and "mcp-session-id" not in r.headers      # stateless — 다음 호출도 세션 머리 없이
         client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=headers)
         return headers
 
@@ -668,3 +667,31 @@ def test_the_identity_that_reached_mcp_owns_what_the_tool_writes(client, box):
     forged = identity.mint_sso_assertion(OWNER, ttl_s=900, secret="not-the-secret", delegated=True)
     assert create(session({identity.SSO_HEADER: forged}), "HTTP-3")["error"] == "delegation_required"
     assert box.store.query_one("SELECT COUNT(*) AS n FROM rr_projects")["n"] == 1
+
+
+def test_the_identity_reaches_tools_in_the_2026_era_too(client, box):
+    """SDK 2.x 의 새 세대(initialize 없이 요청마다 _meta · 머리 셋)에서도 단언이 도구까지 닿는다 — 요청은 서버 미들웨어가 처리기 둘레에서
+    담는다(2.x 에는 1.x 의 mcp.get_context() 가 없다). 쓰기(async 입구 — 본문은 스레드)와 읽기(동기 도구 — 2.x 가 일꾼 스레드에서 부른다)
+    둘 다 본다. 새 세대 요청이 사이에 끼어도 옛 세대 호출의 신원이 섞이지 않는다."""
+    modern = "2026-07-28"
+    base = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+
+    def tool(name: str, arguments: dict, extra: dict, *, new: bool) -> dict:
+        headers = {**base, **extra}
+        params: dict = {"name": name, "arguments": arguments}
+        if new:
+            headers |= {"MCP-Protocol-Version": modern, "Mcp-Method": "tools/call", "Mcp-Name": name}
+            params["_meta"] = {"io.modelcontextprotocol/protocolVersion": modern, "io.modelcontextprotocol/clientCapabilities": {}}
+        return _jsonrpc(client, {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": params}, headers)
+
+    r = client.post("/api/auth/sso", headers={"X-Heax-Gateway-Secret": SSO_SECRET, "X-Hwax-Delegate-Email": OWNER})
+    me = {identity.SSO_HEADER: r.json()["access_token"]}
+    made = tool("risk_create_project", {"code": "NEW-1", "name": "새 세대", "classification": "internal"}, me, new=True)
+    assert made["created"] is True and made["acting_as"]["email"] == OWNER and made["acting_as"]["delegated"] is True
+    assert box.store.query_one("SELECT owner_sub FROM rr_projects WHERE id = ?", (made["id"],))["owner_sub"] == OWNER
+    assert tool("risk_create_project", {"code": "NEW-2", "name": "새 세대", "classification": "internal"}, {},
+                new=True)["error"] == "delegation_required"
+    for new in (True, False):
+        mine = {p["id"]: p for p in tool("risk_list_projects", {}, me, new=new)["projects"]}
+        assert made["id"] in mine, (new, mine)
+        assert made["id"] not in {p["id"] for p in tool("risk_list_projects", {}, {}, new=new)["projects"]}, new
