@@ -330,14 +330,14 @@ def test_box_needs_only_the_cred_key_and_says_what_each_missing_optional_key_clo
     assert FERNET_KEY not in json.dumps(box)                       # 값은 싣지 않는다
     # 선택 키를 다 넣으면 까닭이 없다. 게이트웨이 시크릿·백업 키는 환경변수로 줘도 있는 것이다(그렇게 읽는다).
     _secrets_file(tmp_path, HWAXRISK_CRED_KEY=FERNET_KEY, HWAXRISK_PORTAL_PAT="p", HWAXRISK_PORTAL_PAT_RW="p",
-                  HWAXRISK_HEAX_SERVICE_PAT="p", HWAXRISK_AIDH_API_KEY="p")
+                  HWAXRISK_HEAX_SERVICE_PAT="p", HWAXRISK_AIDH_API_KEY="p", HWAXRISK_INTERACTIONS_SECRET="p")
     env = {"HWAXRISK_BACKUP_KEY": "age1x", "HWAXRISK_HEAX_GATEWAY_SECRET": "s"}
     assert config.box_assessment(box_match=True, data_dir=tmp_path, env=env)["reasons"] == []
     # 파일에서만 읽는 키는 환경변수로 줘도 없는 것이다 — 앱이 그 값을 읽지 않는다.
     _secrets_file(tmp_path, HWAXRISK_CRED_KEY=FERNET_KEY)
     box = config.box_assessment(box_match=True, data_dir=tmp_path, env={"HWAXRISK_PORTAL_PAT": "p", **env})
     assert box["reasons"][0]["keys"] == ["HWAXRISK_PORTAL_PAT", "HWAXRISK_PORTAL_PAT_RW", "HWAXRISK_HEAX_SERVICE_PAT",
-                                         "HWAXRISK_AIDH_API_KEY"]
+                                         "HWAXRISK_AIDH_API_KEY", "HWAXRISK_INTERACTIONS_SECRET"]
 
 
 def test_a_cred_key_given_by_env_or_path_counts_as_present(tmp_path):

@@ -1,0 +1,920 @@
+{
+ "contract": "risk-interactions/1",
+ "items": [
+  {
+   "kind": "job",
+   "key": "job:6d8d34996ab54e6db09ba91589adb072",
+   "at": 1795998745,
+   "job_id": "6d8d34996ab54e6db09ba91589adb072",
+   "mode": "issues",
+   "tier": null,
+   "state": "completed",
+   "state_by": null,
+   "error": null,
+   "created_at": 1795998745,
+   "finished_at": 1795998745,
+   "requester": "syn@example.com",
+   "owner": "syn@example.com",
+   "credential": "owner",
+   "credential_email": "syn@example.com",
+   "llm": "glm",
+   "consent_source": "web",
+   "consent_external_by": null,
+   "modifiers": [],
+   "memo": null,
+   "exclude_evidence_n": 0,
+   "scope": null,
+   "panels_done": 2,
+   "panels_total": 2,
+   "chain": null,
+   "target": {
+    "target_key": "diff:9148e9b3967449f89d0a5fa1a4832f19",
+    "kind": "diff",
+    "ref_id": "9148e9b3967449f89d0a5fa1a4832f19",
+    "base_project_id": "2aeadf62091c45739c71e4ca93d96395",
+    "flow": "cells",
+    "level": "C2",
+    "level_label": "C2(후속 낡음(종합 전) · 미토의 쟁점 4건(주장 FAIL 4) · 검토 품질 기준 밖 1항 · 카드 0장 1명 · 카드 없는 영역 — 역할 판단만 · sim · 2차 영향 미실행(넘김 0건 표만) · 결손 사냥 미실행)",
+    "close_level": "C3",
+    "verdict_candidate": "no-go",
+    "verdict_final": null,
+    "verdict_note": null,
+    "verdict_by": null,
+    "verdict_at": null
+   },
+   "project": {
+    "project_id": "2aeadf62091c45739c71e4ca93d96395",
+    "code": "SYN-1",
+    "name": "합성 과제",
+    "stage": "DV1",
+    "sp_task": null,
+    "classification": "internal",
+    "lifecycle": "active",
+    "mcp_visibility": "private",
+    "corpus_excluded": false,
+    "excluded_reason": null,
+    "owner": "syn@example.com"
+   },
+   "panels": [
+    {
+     "panel_id": "47e9e19a0256430299c3577286ea81aa",
+     "panel_no": 1,
+     "kind": "issue",
+     "issue_id": "iss-240182920253",
+     "tier": "I",
+     "status": "done",
+     "engine": "web",
+     "tool_mode": "tools",
+     "conv_id": "conv-iss-240182920253",
+     "rounds": 3,
+     "model": "issue-fake-model",
+     "llm_calls": 27,
+     "started_at": 1795998745,
+     "ended_at": 1795998745,
+     "error": null,
+     "decision": null
+    },
+    {
+     "panel_id": "81841a4a217a410cbfef515e30e2c895",
+     "panel_no": 2,
+     "kind": "issue",
+     "issue_id": "iss-7e598129973a",
+     "tier": "I",
+     "status": "done",
+     "engine": "web",
+     "tool_mode": "tools",
+     "conv_id": "conv-iss-7e598129973a",
+     "rounds": 3,
+     "model": "issue-fake-model",
+     "llm_calls": 27,
+     "started_at": 1795998745,
+     "ended_at": 1795998745,
+     "error": null,
+     "decision": null
+    }
+   ],
+   "panels_by": "window",
+   "issues": [
+    {
+     "issue_id": "iss-240182920253",
+     "anchor_cluster_key": "34e330c1bddc",
+     "unit_id": "u-911b94d08006",
+     "types": [
+      "held_fail"
+     ],
+     "p_class": "P1",
+     "priority": 3.36,
+     "rank": 1,
+     "state": "resolved",
+     "state_reason": null,
+     "outcome": "upheld",
+     "panel_id": "47e9e19a0256430299c3577286ea81aa",
+     "attempts": 1,
+     "severity_after": "중대",
+     "judgement_after": "FAIL",
+     "grade_after": "경험칙",
+     "contest_note": ""
+    },
+    {
+     "issue_id": "iss-7e598129973a",
+     "anchor_cluster_key": "61aa2e165c3c",
+     "unit_id": "u-c6d4d4298036",
+     "types": [
+      "held_fail"
+     ],
+     "p_class": "P1",
+     "priority": 3.36,
+     "rank": 2,
+     "state": "inconclusive",
+     "state_reason": "no_matching_atom",
+     "outcome": "undetermined",
+     "panel_id": "81841a4a217a410cbfef515e30e2c895",
+     "attempts": 1,
+     "severity_after": null,
+     "judgement_after": null,
+     "grade_after": null,
+     "contest_note": ""
+    }
+   ],
+   "cells": null,
+   "experts": [],
+   "summaries": [],
+   "findings": [
+    {
+     "finding_id": "47e9e19a0256430299c3577286ea81aa#F1",
+     "panel_id": "47e9e19a0256430299c3577286ea81aa",
+     "source_kind": "issue_panel",
+     "source_id": "47e9e19a0256430299c3577286ea81aa",
+     "agent_key": "mech-test-seal",
+     "unit_id": "u-911b94d08006",
+     "origin": "llm",
+     "direction": "risk",
+     "domain": "mech",
+     "mechanism": "interface",
+     "mechanism_detail": "clearance",
+     "change_kind": "topology",
+     "subject_key": "ck:9d294273f47d|ck:aa041b8c5f55",
+     "severity": "중대",
+     "judgement": "FAIL",
+     "evidence_grade": "경험칙",
+     "precedent": "none",
+     "requirement_ref": null,
+     "status": "open",
+     "cluster_key": "34e330c1bddc"
+    },
+    {
+     "finding_id": "81841a4a217a410cbfef515e30e2c895#F1",
+     "panel_id": "81841a4a217a410cbfef515e30e2c895",
+     "source_kind": "issue_panel",
+     "source_id": "81841a4a217a410cbfef515e30e2c895",
+     "agent_key": "mech-test-seal",
+     "unit_id": "u-c6d4d4298036",
+     "origin": "llm",
+     "direction": "risk",
+     "domain": "mech",
+     "mechanism": "interface",
+     "mechanism_detail": "clearance",
+     "change_kind": "topology",
+     "subject_key": "",
+     "severity": "중대",
+     "judgement": "FAIL",
+     "evidence_grade": "도구예측",
+     "precedent": "none",
+     "requirement_ref": null,
+     "status": "open",
+     "cluster_key": "a1c1c02c005d"
+    }
+   ],
+   "findings_total": 2,
+   "trimmed": []
+  },
+  {
+   "kind": "report",
+   "key": "report:rp-5daa0841d64d3398",
+   "at": 1795998745,
+   "report_uid": "rp-5daa0841d64d3398",
+   "version_no": 2,
+   "trigger": "issues_closed",
+   "flow": "cells",
+   "level": "C2",
+   "level_label": "C2(후속 낡음(종합 전) · 미토의 쟁점 4건(주장 FAIL 4) · 검토 품질 기준 밖 1항 · 카드 0장 1명 · 카드 없는 영역 — 역할 판단만 · sim · 2차 영향 미실행(넘김 0건 표만) · 결손 사냥 미실행)",
+   "narrative_state": "none",
+   "title": "리스크 심사 보고서 v2 [C2(후속 낡음(종합 전) · 미토의 쟁점 4건(주장 FAIL 4) · 검토 품질 기준 밖 1항 · 카드 0장 1명 · 카드 없는 영역 — 역할 판단만 · sim · 2차 영향 미실행(넘김 0건 표만) · 결손 사냥 미실행)] — diff:9148e9b3967449f89d0a5fa1a4832f19",
+   "counts": {
+    "cells": {
+     "actual": 30,
+     "by_state": {
+      "failed": 0,
+      "na_irrelevant": 0,
+      "no_input": 0,
+      "pending": 0,
+      "reviewed": 30,
+      "running": 0,
+      "skipped": 0
+     },
+     "expected": 30,
+     "reviewed_by_basis": {
+      "background": 5,
+      "cards": 20,
+      "filtered": 0,
+      "noinput": 0,
+      "role_only": 5,
+      "search_only": 0
+     },
+     "verdict_gaps": 0
+    },
+    "experts": {
+     "active_by_domain": {
+      "mech": 2,
+      "sim": 2,
+      "xd": 2
+     },
+     "carded_by_domain": {
+      "mech": 2,
+      "xd": 2
+     },
+     "cardless_mixed": {},
+     "filtered_only": 0,
+     "have_by_domain": {
+      "mech": 2,
+      "xd": 2
+     },
+     "input_gap": 0,
+     "input_gap_keys": [],
+     "no_card_domains": [
+      "sim"
+     ],
+     "reports": {
+      "blocked": 0,
+      "expected": 6,
+      "missing": 0,
+      "partial": 0,
+      "ready": 6
+     },
+     "reviewed_cards": 4
+    },
+    "failed": {
+     "by_code": {},
+     "open": 0
+    },
+    "filter": {
+     "audit": {
+      "failed": 0,
+      "floor_met": true,
+      "kept": 0,
+      "n_audit": 0,
+      "pending": 0,
+      "relevance_miss": 0,
+      "risk_miss": 0,
+      "sampled": 0,
+      "undetermined": 0,
+      "upper95": null,
+      "upper95_conservative": null
+     },
+     "by_domain": {},
+     "n": 0,
+     "off": false,
+     "shadow": {
+      "risk_miss": 0,
+      "sampled": 0,
+      "upper95": null,
+      "would_filter": 0
+     },
+     "widened": [],
+     "would_filter": 0
+    },
+    "handoffs": {
+     "lines": 0,
+     "pairs": 0
+    },
+    "invariants": [],
+    "issues": {
+     "by_outcome": {
+      "undetermined": 1,
+      "upheld": 1
+     },
+     "by_state": {
+      "inconclusive": 1,
+      "resolved": 1,
+      "untried_cap": 3
+     },
+     "cap": {
+      "base": 2,
+      "hard": 2
+     },
+     "held_fail": {
+      "selected": 5,
+      "untried": 4
+     },
+     "open": 0,
+     "p1": {
+      "open": 0,
+      "run": 2,
+      "selected": 5,
+      "untried": 4
+     }
+    },
+    "mechanisms_reported": {
+     "codes": 0,
+     "free": 0
+    },
+    "no_input": {
+     "by_outcome": {
+      "impact": 0,
+      "none": 0,
+      "request": 0,
+      "unknown": 0
+     },
+     "cells": 0,
+     "experts": 0
+    },
+    "quality": {
+     "out_of_bounds": [],
+     "strong_ratio_cells": 0.6667
+    },
+    "registry": {
+     "attention": {
+      "A": 6,
+      "B": 5,
+      "C": 0,
+      "D": 0
+     },
+     "card_fail_claimed": 5,
+     "clusters": 11
+    },
+    "roster": 6,
+    "skipped": {
+     "by_note": [],
+     "experts": 0,
+     "n": 0
+    },
+    "units": {
+     "excluded_by_reason": {
+      "incomparable_same": 5,
+      "not_design_relevant": 2,
+      "null_one_side": 6
+     },
+     "reviewable": 5,
+     "unassigned": 0
+    }
+   },
+   "pages_n": 18,
+   "owner": "syn@example.com",
+   "target": {
+    "target_key": "diff:9148e9b3967449f89d0a5fa1a4832f19",
+    "kind": "diff",
+    "ref_id": "9148e9b3967449f89d0a5fa1a4832f19",
+    "base_project_id": "2aeadf62091c45739c71e4ca93d96395",
+    "flow": "cells",
+    "level": "C2",
+    "level_label": "C2(후속 낡음(종합 전) · 미토의 쟁점 4건(주장 FAIL 4) · 검토 품질 기준 밖 1항 · 카드 0장 1명 · 카드 없는 영역 — 역할 판단만 · sim · 2차 영향 미실행(넘김 0건 표만) · 결손 사냥 미실행)",
+    "close_level": "C3",
+    "verdict_candidate": "no-go",
+    "verdict_final": null,
+    "verdict_note": null,
+    "verdict_by": null,
+    "verdict_at": null
+   },
+   "project": {
+    "project_id": "2aeadf62091c45739c71e4ca93d96395",
+    "code": "SYN-1",
+    "name": "합성 과제",
+    "stage": "DV1",
+    "sp_task": null,
+    "classification": "internal",
+    "lifecycle": "active",
+    "mcp_visibility": "private",
+    "corpus_excluded": false,
+    "excluded_reason": null,
+    "owner": "syn@example.com"
+   },
+   "text": {
+    "text": "# 리스크 심사 보고서 v2 [C2(후속 낡음(종합 전) · 미토의 쟁점 4건(주장 FAIL 4) · 검토 품질 기준 밖 1항 · 카드 0장 1명 · 카드 없는 영역 — 역할 판단만 · sim · 2차 영향 미실행(넘김 0건 표만) · 결손 사냥 미실행)] — diff:9148e9b3967449f89d0a5fa1a4832f19\n- 완결: C2(후속 낡음(종합 전) · 미토의 쟁점 4건(주장 FAIL 4) · 검토 품질 기준 밖 1항 · 카드 0장 1명 · 카드 없는 영역 — 역할 판단만 · sim · 2차 영향 미실행(넘김 0건 표만) · 결손 사냥 미실행)\n- 잔여 미토의 쟁점 4건(주장 FAIL 4) · 막음\n- 잔여 검토 품질 기준 밖 1항 · 막음\n- 잔여 카드 0장 1명 · 표기\n- 잔여 카드 없는 영역 — 역할 판단만 · sim · 표기\n- 잔여 2차 영향 미실행(넘김 0건 표만) · 표기\n- 잔여 결손 사냥 미실행 · 표기\n- 수: 전문가 6 · 검토 대상 단위 5 · 셀 30/30(failed 0 · na_irrelevant 0 · no_input 0 · pending 0 · reviewed 30 · running 0 · skipped 0)\n- 전문가 보고서: 기대 6 · ready 6 · partial 0 · blocked 0 · 누락 0\n**서술 없음 — 과제 종합 요약이 아직 없다(종합 잡 전).**\n## 주의 A 6건\n- severity=중대 · judgement=FAIL · interface.clearance · topology · «HOLDER_MIPEDA, HOLDER_LOPEDA» · 제기 4명/2영역/1단위(검증 4) · 쟁점 upheld · «카드의 조건과 변경 줄을 맞대어 보니 판정이 이렇다»\n- severity=중대 · judgement=WARNIN",
+    "chars": 13970,
+    "sha256": "8e3ef15d1fe30b4216987a0dea69fff9e0887c3ccf5d6692a929201e56c8095a",
+    "truncated": true
+   },
+   "unreadable": false
+  },
+  {
+   "kind": "report",
+   "key": "report:rp-dccdb1f6e166fbfb",
+   "at": 1795998745,
+   "report_uid": "rp-dccdb1f6e166fbfb",
+   "version_no": 1,
+   "trigger": "reviews_closed",
+   "flow": "cells",
+   "level": "C1",
+   "level_label": "C1(후속 낡음(쟁점 선정 전) · 검토 품질 기준 밖 1항 · 카드 0장 1명 · 카드 없는 영역 — 역할 판단만 · sim · 2차 영향 미실행(넘김 0건 표만) · 결손 사냥 미실행)",
+   "narrative_state": "none",
+   "title": "[가설 단계] 리스크 심사 보고서 v1 [C1(후속 낡음(쟁점 선정 전) · 검토 품질 기준 밖 1항 · 카드 0장 1명 · 카드 없는 영역 — 역할 판단만 · sim · 2차 영향 미실행(넘김 0건 표만) · 결손 사냥 미실행)] — diff:9148e9b3967449f89d0a5fa1a4832f19",
+   "counts": {
+    "cells": {
+     "actual": 30,
+     "by_state": {
+      "failed": 0,
+      "na_irrelevant": 0,
+      "no_input": 0,
+      "pending": 0,
+      "reviewed": 30,
+      "running": 0,
+      "skipped": 0
+     },
+     "expected": 30,
+     "reviewed_by_basis": {
+      "background": 5,
+      "cards": 20,
+      "filtered": 0,
+      "noinput": 0,
+      "role_only": 5,
+      "search_only": 0
+     },
+     "verdict_gaps": 0
+    },
+    "experts": {
+     "active_by_domain": {
+      "mech": 2,
+      "sim": 2,
+      "xd": 2
+     },
+     "carded_by_domain": {
+      "mech": 2,
+      "xd": 2
+     },
+     "cardless_mixed": {},
+     "filtered_only": 0,
+     "have_by_domain": {
+      "mech": 2,
+      "xd": 2
+     },
+     "input_gap": 0,
+     "input_gap_keys": [],
+     "no_card_domains": [
+      "sim"
+     ],
+     "reports": {
+      "blocked": 0,
+      "expected": 6,
+      "missing": 0,
+      "partial": 0,
+      "ready": 6
+     },
+     "reviewed_cards": 4
+    },
+    "failed": {
+     "by_code": {},
+     "open": 0
+    },
+    "filter": {
+     "audit": {
+      "failed": 0,
+      "floor_met": true,
+      "kept": 0,
+      "n_audit": 0,
+      "pending": 0,
+      "relevance_miss": 0,
+      "risk_miss": 0,
+      "sampled": 0,
+      "undetermined": 0,
+      "upper95": null,
+      "upper95_conservative": null
+     },
+     "by_domain": {},
+     "n": 0,
+     "off": false,
+     "shadow": {
+      "risk_miss": 0,
+      "sampled": 0,
+      "upper95": null,
+      "would_filter": 0
+     },
+     "widened": [],
+     "would_filter": 0
+    },
+    "handoffs": {
+     "lines": 0,
+     "pairs": 0
+    },
+    "invariants": [],
+    "issues": {
+     "by_outcome": {},
+     "by_state": {},
+     "cap": {
+      "base": 2,
+      "hard": 2
+     },
+     "held_fail": {
+      "selected": 0,
+      "untried": 0
+     },
+     "open": 0,
+     "p1": {
+      "open": 0,
+      "run": 0,
+      "selected": 0,
+      "untried": 0
+     }
+    },
+    "mechanisms_reported": {
+     "codes": 0,
+     "free": 0
+    },
+    "no_input": {
+     "by_outcome": {
+      "impact": 0,
+      "none": 0,
+      "request": 0,
+      "unknown": 0
+     },
+     "cells": 0,
+     "experts": 0
+    },
+    "quality": {
+     "out_of_bounds": [],
+     "strong_ratio_cells": 0.6667
+    },
+    "registry": {
+     "attention": {
+      "A": 5,
+      "B": 5,
+      "C": 0,
+      "D": 0
+     },
+     "card_fail_claimed": 5,
+     "clusters": 10
+    },
+    "roster": 6,
+    "skipped": {
+     "by_note": [],
+     "experts": 0,
+     "n": 0
+    },
+    "units": {
+     "excluded_by_reason": {
+      "incomparable_same": 5,
+      "not_design_relevant": 2,
+      "null_one_side": 6
+     },
+     "reviewable": 5,
+     "unassigned": 0
+    }
+   },
+   "pages_n": 18,
+   "owner": "syn@example.com",
+   "target": {
+    "target_key": "diff:9148e9b3967449f89d0a5fa1a4832f19",
+    "kind": "diff",
+    "ref_id": "9148e9b3967449f89d0a5fa1a4832f19",
+    "base_project_id": "2aeadf62091c45739c71e4ca93d96395",
+    "flow": "cells",
+    "level": "C2",
+    "level_label": "C2(후속 낡음(종합 전) · 미토의 쟁점 4건(주장 FAIL 4) · 검토 품질 기준 밖 1항 · 카드 0장 1명 · 카드 없는 영역 — 역할 판단만 · sim · 2차 영향 미실행(넘김 0건 표만) · 결손 사냥 미실행)",
+    "close_level": "C3",
+    "verdict_candidate": "no-go",
+    "verdict_final": null,
+    "verdict_note": null,
+    "verdict_by": null,
+    "verdict_at": null
+   },
+   "project": {
+    "project_id": "2aeadf62091c45739c71e4ca93d96395",
+    "code": "SYN-1",
+    "name": "합성 과제",
+    "stage": "DV1",
+    "sp_task": null,
+    "classification": "internal",
+    "lifecycle": "active",
+    "mcp_visibility": "private",
+    "corpus_excluded": false,
+    "excluded_reason": null,
+    "owner": "syn@example.com"
+   },
+   "text": {
+    "text": "# 리스크 심사 보고서 v1 [C1(후속 낡음(쟁점 선정 전) · 검토 품질 기준 밖 1항 · 카드 0장 1명 · 카드 없는 영역 — 역할 판단만 · sim · 2차 영향 미실행(넘김 0건 표만) · 결손 사냥 미실행)] — diff:9148e9b3967449f89d0a5fa1a4832f19\n- 완결: C1(후속 낡음(쟁점 선정 전) · 검토 품질 기준 밖 1항 · 카드 0장 1명 · 카드 없는 영역 — 역할 판단만 · sim · 2차 영향 미실행(넘김 0건 표만) · 결손 사냥 미실행)\n- 잔여 검토 품질 기준 밖 1항 · 막음\n- 잔여 카드 0장 1명 · 표기\n- 잔여 카드 없는 영역 — 역할 판단만 · sim · 표기\n- 잔여 2차 영향 미실행(넘김 0건 표만) · 표기\n- 잔여 결손 사냥 미실행 · 표기\n- 수: 전문가 6 · 검토 대상 단위 5 · 셀 30/30(failed 0 · na_irrelevant 0 · no_input 0 · pending 0 · reviewed 30 · running 0 · skipped 0)\n- 전문가 보고서: 기대 6 · ready 6 · partial 0 · blocked 0 · 누락 0\n**서술 없음 — 과제 종합 요약이 아직 없다(종합 잡 전).**\n## 주의 A 5건\n- severity=중대 · judgement=WARNING(주장 FAIL) · interface.clearance · topology · «HOLDER_MIPEDA, HOLDER_LOPEDA» · 제기 4명/2영역/1단위(검증 4) · «카드의 조건과 변경 줄을 맞대어 보니 판정이 이렇다»\n- severity=중대 · judgement=WARNING(주장 FAIL) · interface.clearance · topology · «asm:syn_phone» · 제기 4명/2",
+    "chars": 12029,
+    "sha256": "1861fd36c26d4f31e4064033a604a94b7e001639c17ee6035b143413dd4da22c",
+    "truncated": true
+   },
+   "unreadable": false
+  },
+  {
+   "kind": "job",
+   "key": "job:1aebc2500ad64dc0a68324461c83bcec",
+   "at": 1795998746,
+   "job_id": "1aebc2500ad64dc0a68324461c83bcec",
+   "mode": "reviews",
+   "tier": null,
+   "state": "cancelled",
+   "state_by": "syn@example.com",
+   "error": null,
+   "created_at": 1795998746,
+   "finished_at": 1795998746,
+   "requester": "syn@example.com",
+   "owner": "syn@example.com",
+   "credential": "owner",
+   "credential_email": "syn@example.com",
+   "llm": "glm",
+   "consent_source": "web",
+   "consent_external_by": null,
+   "modifiers": [],
+   "memo": {
+    "text": "힌지 쪽 간섭을 먼저 봐 주세요.",
+    "chars": 18,
+    "sha256": "a06b19adae921e7f77720ff791cf7678127ccaaa0e780d1bef21bd53194f06ea",
+    "truncated": false
+   },
+   "exclude_evidence_n": 0,
+   "scope": {},
+   "panels_done": 0,
+   "panels_total": null,
+   "chain": null,
+   "target": {
+    "target_key": "diff:f88a3b52326a414781491e3559eed796",
+    "kind": "diff",
+    "ref_id": "f88a3b52326a414781491e3559eed796",
+    "base_project_id": "9f0b04ce5bac4f9e912a5731a214379d",
+    "flow": "cells",
+    "level": "C0",
+    "level_label": null,
+    "close_level": "C3",
+    "verdict_candidate": null,
+    "verdict_final": null,
+    "verdict_note": null,
+    "verdict_by": null,
+    "verdict_at": null
+   },
+   "project": {
+    "project_id": "9f0b04ce5bac4f9e912a5731a214379d",
+    "code": "SYN-2",
+    "name": "합성 과제",
+    "stage": "DV1",
+    "sp_task": null,
+    "classification": "internal",
+    "lifecycle": "active",
+    "mcp_visibility": "private",
+    "corpus_excluded": false,
+    "excluded_reason": null,
+    "owner": "syn@example.com"
+   },
+   "panels": [],
+   "panels_by": null,
+   "issues": [],
+   "cells": {
+    "total": 30,
+    "by_state": {
+     "pending": 30
+    },
+    "n_fail": 0,
+    "n_warning": 0,
+    "n_ok": 0,
+    "n_na": 0,
+    "n_undetermined": 0,
+    "llm_calls": 0,
+    "tokens_in": 0,
+    "tokens_out": 0
+   },
+   "experts": [
+    {
+     "agent_key": "mech-test-seal",
+     "domain": "mech",
+     "state": "planned",
+     "findings_n": null,
+     "coverage_status": null,
+     "card_basis": null,
+     "model": null,
+     "finalized_at": null,
+     "summary": null
+    },
+    {
+     "agent_key": "sim-syn-0",
+     "domain": "sim",
+     "state": "planned",
+     "findings_n": null,
+     "coverage_status": null,
+     "card_basis": null,
+     "model": null,
+     "finalized_at": null,
+     "summary": null
+    },
+    {
+     "agent_key": "xd-syn-0",
+     "domain": "xd",
+     "state": "planned",
+     "findings_n": null,
+     "coverage_status": null,
+     "card_basis": null,
+     "model": null,
+     "finalized_at": null,
+     "summary": null
+    }
+   ],
+   "summaries": [],
+   "findings": [],
+   "findings_total": 0,
+   "trimmed": []
+  },
+  {
+   "kind": "job",
+   "key": "job:9698ab45f44745878425db6c5b12a30d",
+   "at": 1795998988,
+   "job_id": "9698ab45f44745878425db6c5b12a30d",
+   "mode": "reviews",
+   "tier": null,
+   "state": "completed",
+   "state_by": null,
+   "error": null,
+   "created_at": 1795998744,
+   "finished_at": 1795998988,
+   "requester": "syn@example.com",
+   "owner": "syn@example.com",
+   "credential": "owner",
+   "credential_email": "syn@example.com",
+   "llm": "glm",
+   "consent_source": "web",
+   "consent_external_by": null,
+   "modifiers": [],
+   "memo": null,
+   "exclude_evidence_n": 0,
+   "scope": {},
+   "panels_done": 0,
+   "panels_total": null,
+   "chain": null,
+   "target": {
+    "target_key": "diff:9148e9b3967449f89d0a5fa1a4832f19",
+    "kind": "diff",
+    "ref_id": "9148e9b3967449f89d0a5fa1a4832f19",
+    "base_project_id": "2aeadf62091c45739c71e4ca93d96395",
+    "flow": "cells",
+    "level": "C2",
+    "level_label": "C2(후속 낡음(종합 전) · 미토의 쟁점 4건(주장 FAIL 4) · 검토 품질 기준 밖 1항 · 카드 0장 1명 · 카드 없는 영역 — 역할 판단만 · sim · 2차 영향 미실행(넘김 0건 표만) · 결손 사냥 미실행)",
+    "close_level": "C3",
+    "verdict_candidate": "no-go",
+    "verdict_final": null,
+    "verdict_note": null,
+    "verdict_by": null,
+    "verdict_at": null
+   },
+   "project": {
+    "project_id": "2aeadf62091c45739c71e4ca93d96395",
+    "code": "SYN-1",
+    "name": "합성 과제",
+    "stage": "DV1",
+    "sp_task": null,
+    "classification": "internal",
+    "lifecycle": "active",
+    "mcp_visibility": "private",
+    "corpus_excluded": false,
+    "excluded_reason": null,
+    "owner": "syn@example.com"
+   },
+   "panels": [],
+   "panels_by": null,
+   "issues": [],
+   "cells": {
+    "total": 30,
+    "by_state": {
+     "reviewed": 30
+    },
+    "n_fail": 20,
+    "n_warning": 0,
+    "n_ok": 100,
+    "n_na": 0,
+    "n_undetermined": 0,
+    "llm_calls": 90,
+    "tokens_in": 90000,
+    "tokens_out": 9000
+   },
+   "experts": [
+    {
+     "agent_key": "mech-test-seal",
+     "domain": "mech",
+     "state": "ready",
+     "findings_n": 10,
+     "coverage_status": "done",
+     "card_basis": "cards",
+     "model": "fake-glm",
+     "finalized_at": 1795998805,
+     "summary": "«접착 실링 시험»(«mech-test-seal») 카드 대조 요약 — 단위 5개 가운데 검토 5(형식만 채운 칸 0.0% (0/5)) · 미완 0 · 대기 0.\n실효 판정 judgement=FAIL 5 · judgement=WARNING 0 · 보류 0 · 걸림 없음 25 · 해당 없음 0, 카드 밖 지적 5건, finding 10건.\n- 단위 1 judgement=FAIL «TSL-R-001» — «카드의 조건과 변경 줄을"
+    },
+    {
+     "agent_key": "sim-syn-0",
+     "domain": "sim",
+     "state": "ready",
+     "findings_n": 5,
+     "coverage_status": "done_weak",
+     "card_basis": "background",
+     "model": "fake-glm",
+     "finalized_at": 1795998805,
+     "summary": "«배경 카드뿐»(«sim-syn-0») 카드 대조 요약 — 단위 5개 가운데 검토 5(형식만 채운 칸 미측정(표본 0)) · 미완 0 · 대기 0.\n실효 판정 judgement=FAIL 0 · judgement=WARNING 0 · 보류 0 · 걸림 없음 0 · 해당 없음 0, 카드 밖 지적 5건, finding 5건.\n- 단위 1 direction=risk 카드 밖 — «카드 밖 위험 1»\n- 단위 2 direction=ri"
+    },
+    {
+     "agent_key": "xd-syn-0",
+     "domain": "xd",
+     "state": "ready",
+     "findings_n": 10,
+     "coverage_status": "done",
+     "card_basis": "cards",
+     "model": "fake-glm",
+     "finalized_at": 1795998866,
+     "summary": "«xd-syn-0»(«xd-syn-0») 카드 대조 요약 — 단위 5개 가운데 검토 5(형식만 채운 칸 0.0% (0/5)) · 미완 0 · 대기 0.\n실효 판정 judgement=FAIL 5 · judgement=WARNING 0 · 보류 0 · 걸림 없음 25 · 해당 없음 0, 카드 밖 지적 5건, finding 10건.\n- 단위 1 judgement=FAIL «TSL-R-001» — «카드의 조건과 변경 줄을 맞대어 보"
+    }
+   ],
+   "summaries": [],
+   "findings": [
+    {
+     "finding_id": "0b132ece7b3c3a00182a62212a9ffc49#F155275171940646",
+     "panel_id": null,
+     "source_kind": "card_review",
+     "source_id": "0b132ece7b3c3a00182a62212a9ffc49",
+     "agent_key": "mech-test-seal",
+     "unit_id": "u-911b94d08006",
+     "origin": "llm",
+     "direction": "risk",
+     "domain": "mech",
+     "mechanism": "process",
+     "mechanism_detail": "unclassified",
+     "change_kind": "topology",
+     "subject_key": "ck:9d294273f47d|ck:aa041b8c5f55",
+     "severity": "중대",
+     "judgement": "WARNING",
+     "evidence_grade": "경험칙",
+     "precedent": "none",
+     "requirement_ref": null,
+     "status": "open",
+     "cluster_key": "37d6a02d9e44"
+    },
+    {
+     "finding_id": "0b132ece7b3c3a00182a62212a9ffc49#F155520171725831",
+     "panel_id": null,
+     "source_kind": "card_review",
+     "source_id": "0b132ece7b3c3a00182a62212a9ffc49",
+     "agent_key": "mech-test-seal",
+     "unit_id": "u-9fd76670057f",
+     "origin": "llm",
+     "direction": "risk",
+     "domain": "mech",
+     "mechanism": "process",
+     "mechanism_detail": "unclassified",
+     "change_kind": "topology",
+     "subject_key": "ck:1c6aad9b7123|ck:6bf6755bda53",
+     "severity": "중대",
+     "judgement": "WARNING",
+     "evidence_grade": "경험칙",
+     "precedent": "none",
+     "requirement_ref": null,
+     "status": "open",
+     "cluster_key": "98c94ab9fd2a"
+    },
+    {
+     "finding_id": "0b132ece7b3c3a00182a62212a9ffc49#F158535271968876",
+     "panel_id": null,
+     "source_kind": "card_review",
+     "source_id": "0b132ece7b3c3a00182a62212a9ffc49",
+     "agent_key": "mech-test-seal",
+     "unit_id": "u-d9cee7dd6041",
+     "origin": "llm",
+     "direction": "risk",
+     "domain": "mech",
+     "mechanism": "interface",
+     "mechanism_detail": "clearance",
+     "change_kind": "topology",
+     "subject_key": "ck:76e9d99d77e1|ck:f639342bc16f",
+     "severity": "중대",
+     "judgement": "WARNING",
+     "evidence_grade": "경험칙",
+     "precedent": "none",
+     "requirement_ref": null,
+     "status": "open",
+     "cluster_key": "6d60a57e800f"
+    },
+    {
+     "finding_id": "0b132ece7b3c3a00182a62212a9ffc49#F166181013683339",
+     "panel_id": null,
+     "source_kind": "card_review",
+     "source_id": "0b132ece7b3c3a00182a62212a9ffc49",
+     "agent_key": "mech-test-seal",
+     "unit_id": "u-9fd76670057f",
+     "origin": "llm",
+     "direction": "risk",
+     "domain": "mech",
+     "mechanism": "interface",
+     "mechanism_detail": "clearance",
+     "change_kind": "topology",
+     "subject_key": "ck:1c6aad9b7123|ck:6bf6755bda53",
+     "severity": "중대",
+     "judgement": "WARNING",
+     "evidence_grade": "경험칙",
+     "precedent": "none",
+     "requirement_ref": null,
+     "status": "open",
+     "cluster_key": "fa6d712bdc4e"
+    }
+   ],
+   "findings_total": 50,
+   "trimmed": []
+  }
+ ],
+ "next_since": 1795998988,
+ "next_after": "job:9698ab45f44745878425db6c5b12a30d",
+ "complete": true
+}
