@@ -96,7 +96,7 @@ def test_health_says_when_another_process_holds_the_runner_lock(client, tmp_path
 
     other, mine = RunnerLock(tmp_path), RunnerLock(tmp_path)
     assert other.acquire() and not mine.acquire()
-    monkeypatch.setattr(main.app.state, "runner_lock", mine)
+    monkeypatch.setitem(main.app.state._state, "runner_lock", mine)  # State 는 칸을 _state 사전에 둔다 — pytest 9.2 의 setattr 되돌리기는 __dict__ 에 없던 칸을 지운다(#10644)
     assert "runner_lock_held" in client.get("/api/health").json().get("warnings", [])
     other.release()
     assert mine.acquire()
