@@ -70,7 +70,7 @@ SECRET_KEYS: tuple[str, ...] = ("HWAXRISK_CRED_KEY",)
 #   모든 요청에 주입하므로, 같은 값을 쓰면 로그인한 아무나 남의 이메일로 단언을 발급받을 수 있다.
 OPTIONAL_SECRET_KEYS: tuple[str, ...] = (
     "HWAXRISK_PORTAL_PAT", "HWAXRISK_PORTAL_PAT_RW", "HWAXRISK_HEAX_SERVICE_PAT", "HWAXRISK_AIDH_API_KEY",
-    "HWAXRISK_BACKUP_KEY", "HWAXRISK_HEAX_GATEWAY_SECRET",
+    "HWAXRISK_BACKUP_KEY", "HWAXRISK_HEAX_GATEWAY_SECRET", "HWAXRISK_INTERACTIONS_SECRET",
 )
 # 선택 키가 없으면 무엇이 안 되는가 — 설정 화면(GET /api/me 의 box.reasons missing_optional)이 그대로 싣는다.
 OPTIONAL_KEY_EFFECTS: dict[str, str] = {
@@ -84,6 +84,9 @@ OPTIONAL_KEY_EFFECTS: dict[str, str] = {
     "HWAXRISK_BACKUP_KEY": "백업 암호화(age 공개키) — 없으면 백업이 평문이고 /api/health 에 backup_unencrypted 가 뜬다.",
     "HWAXRISK_HEAX_GATEWAY_SECRET": ("게이트웨이 사람별 위임 — 없으면 /api/auth/sso·/api/auth/portal-pat 가 404 라 Claude 로 오는"
                                      " 호출이 사람으로 보이지 않고(쓰기 도구 거절) PAT 자동 등록도 없다."),
+    "HWAXRISK_INTERACTIONS_SECRET": ("포털 상호작용 원장의 읽기 창구(GET /api/internal/interactions — 끝난 심사 잡 · 보고서 판을 포털 수집기가"
+                                     " 가져간다) — 없으면 창구가 꺼져 503 이고 아무것도 내지 않는다. 켜는 것은 회사 규정 확인 뒤 포털 수집과 함께다"
+                                     "(HWAXPortal docs/interaction-data S7)."),
 }
 # secrets.env 밖 환경변수로도 읽는 선택 키(backup_key·heax_gateway_secret 이 그렇게 읽는다). 나머지는 파일에서만 읽는다.
 _ENV_READ_OPTIONAL_KEYS: tuple[str, ...] = ("HWAXRISK_BACKUP_KEY", "HWAXRISK_HEAX_GATEWAY_SECRET")
@@ -710,6 +713,12 @@ def heax_gateway_secret(data_dir: Path | None = None, env: Mapping[str, str] | N
     environ = os.environ if env is None else env
     return (load_secrets(root).get("HWAXRISK_HEAX_GATEWAY_SECRET")
             or environ.get("HWAXRISK_HEAX_GATEWAY_SECRET") or "").strip()
+
+
+def interactions_secret(data_dir: Path | None = None) -> str:
+    """포털 상호작용 원장의 읽기 창구 공유 비밀 — secrets.env 에서만 읽는다(환경변수로 받지 않는다). 없으면 빈 문자열(= 창구 503)."""
+    root = settings.data_dir if data_dir is None else data_dir
+    return (load_secrets(root).get("HWAXRISK_INTERACTIONS_SECRET") or "").strip()
 
 
 def cred_key_path(data_dir: Path | None = None) -> Path:

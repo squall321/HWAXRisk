@@ -6616,3 +6616,35 @@ L5 · L6 · L7 · L8 이고, 나머지(H1 · M1 · M2 · M6~M9 · L1~L3 · L9 ·
   `--root-path /apps/hwax_risk` 로 띄워 게이트웨이 venv 의 2.3.0 클라이언트(legacy → 2025-11-25 · auto → 2026-07-28)와 에이전트 서버 venv 의 1.28
   클라이언트(initialize 2025-11-25 · 세션 번호 없음)로 각각 tools/list 52(표지 52 · 읽기 29) · risk_taxonomy · 거절 본문 JSON. 접두를 단 길
   (`/apps/hwax_risk/mcp`)은 1.x 판도 받지 않는다(허브 Caddy 가 접두를 떼고 넘긴다) — 같다.
+
+## 2026-11-30 포털 상호작용 원장의 읽기 창구(포털 docs/interaction-data S7, 가지 wt1130/ix-read)
+
+사용자 결정(11-30) — **지금 짓고 꺼 둔다.** 켜기는 회사 규정 확인 뒤 포털 상호작용 수집(INTERACTIONS_ENABLED)을 켤 때 함께다.
+
+- IX-R1 **창구** — `GET /api/internal/interactions?since&after&limit`(`app/interactions_feed.py`, 라우터만 main.py 에 등록). 답
+  `{contract: "risk-interactions/1", items, next_since, next_after, complete}`. 포털이 당긴다(에이전트 서버 `/delib/conversations` 와 같은 꼴).
+- IX-R2 **문** — 비밀은 secrets.env 의 `HWAXRISK_INTERACTIONS_SECRET`(파일에서만, OPTIONAL_SECRET_KEYS). 비면 503 `interactions_off`(아무것도 내지
+  않는다) · 틀리면 401 `interactions_secret_mismatch`(hmac.compare_digest) · 사람 신원 머리(`x-heax-sso-assertion` · `x-hwax-delegate-email` ·
+  `x-hwax-user`)나 허브 세션 쿠키가 실리면 403 `service_only`. **비밀은 머리 `X-Hwax-Interactions-Secret` 로 받는다** — `Authorization` 은 허브 Caddy
+  관문(forward_auth → 허브 authz)이 쓰고, 관문은 허브가 아는 토큰이 아니면 401 로 끊는다(비밀을 거기 실으면 앱에 닿지도 않는다). 같은 까닭으로
+  관문이 싣는 `X-Heax-User-Email` 은 사람 표지로 세지 않는다 — 서비스 토큰으로 지나도 실린다(게이트웨이 `/auth/sso` 의 `X-Heax-Gateway-Secret` 과 같은 꼴).
+- IX-R3 **항목 둘** — `job`(끝난 잡 — completed · failed · cancelled, 시각은 updated_at) · `report`(종합 보고서 판, 본문은 `synth.render_report_md` 의
+  마크다운). 잡이 낸 것 — 카드 대조는 셀 수 · 전문가 요약 · 항목(출처 칸 `source_kind card_review` · `source_id` = 전문가 review_id), 패널 · 쟁점 잡은
+  패널 표지 · 쟁점 결과 · 항목(panel_id), 종합 잡은 요약 표지(서술은 report 항목에). 패널 행에 잡 id 칸이 없어 패널은 창으로 고른다(같은 대상 · 그 잡의
+  종류 · 잡이 선 뒤 ~ 끝난 시각) — 두 길(GLM · Claude)의 같은 종류 잡이 겹치면 섞일 수 있어 `panels_by: "window"` 로 밝힌다.
+- IX-R4 **포털 대화와 겹치지 않게** — 웹 패널은 포털 대화(kind deliberation)를 만들어 그 대화로 돈다(engine_client) — 발언 · 결정문은 포털 대화
+  저장소에 있고 포털 수집기가 그 대화(S1)를 옮긴다. 그래서 패널은 `conv_id` 표지만 싣고, 포털 대화가 없는 패널만 결정문(2만 자 상한)을 싣는다.
+  좌석 도구 호출 원문(rr_panel_calls)은 싣지 않는다(포털 대화 meta 와 게이트웨이 수집 창고 S3 가 본다).
+- IX-R5 **커서** — (시각, 열쇠) 차례 · after 가 비면 since 이상. 한 초에 limit 보다 몰려도 열쇠가 민다(에이전트 서버 창구의 '꽉 찬 한 쪽이 같은 시각'
+  멈춤을 피한다). 끝난 지 120초(SETTLE_S)가 지난 것만 낸다 — 시각을 잡고 커밋하기까지의 틈에 같은 초 · 더 작은 열쇠가 늦게 들어와 커서가 지나치는
+  것을 막는다.
+- IX-R6 **크기** — 메모 10만 자 · 결정문 2만 자 · 보고서 100만 자를 넘으면 앞부분 · 원래 크기 · 전체 sha256 · truncated. 항목 하나가 200만 자를
+  넘으면 결정문 글부터 뗀다(`trimmed`). 한 쪽은 800만 자에서 끊는다(적어도 한 항목 · complete false). 자격은 kind 와 그 PAT 의 이메일만 싣는다.
+- IX-R7 **폐기** — 폐기(purged)한 과제의 대상은 잡도 판도 내지 않는다. 이미 포털로 옮긴 뒤 폐기한 것을 포털에서 지우는 길은 없다(포털 몫 — 열린 물음).
+  코퍼스 제외 · MCP 비공개 과제는 내되 `project.corpus_excluded` · `mcp_visibility` · `classification` 을 실어 받는 쪽이 거른다(IX-1 「예외 없이」).
+- IX-R8 **확인** — 새 시험 8(`tests/test_interactions_feed.py` — 입력은 생산자: 리그의 검토 · 쟁점 사슬 · 취소한 잡 · 폐기). 포털 시험이 쓰는 표본 쪽
+  `tests/fixtures/interactions/feed_page.json` 은 이 창구가 실제로 낸 쪽을 줄인 것이고, 칸 모양이 지금 feed() 와 같은지 이 리포 시험이 본다.
+  변이(스크래치 사본) 여섯 — 비밀 없음 · 비밀 대조 · 사람 머리 · after 커서 · 정착 창 · 폐기 거르기 — 다 붉다. 진짜 uvicorn `--root-path /apps/hwax_risk`
+  로 띄워 401 · 403 · 200 · 503 을 확인했다(TestClient 는 root_path 함정을 못 잡는다). 카드 대조 거름 가드 둘(`test_review_findings`
+  REVIEW_READERS · `test_registry_cells` CARD_REVIEW_SITES)에 `interactions_feed._findings` 를 까닭과 함께 올렸다 — 판단에 쓰지 않고 옮기기만 한다.
+  main(SDK 2.x) 을 합친 뒤 2.x venv 로 전체 시험 4,940 통과 · xfail 4 · 실패 0(묶음 넷).
