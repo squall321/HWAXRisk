@@ -609,6 +609,55 @@ def test_the_purge_report_queues_the_ra_retract_and_says_so(risk_store, monkeypa
     assert (layer["reason"], layer["objects"]) == ("nothing_sent", 0) and "나간 객체가 없다" in layer["detail"]
 
 
+def test_the_purge_report_names_the_portal_interactions_layer_only_when_the_feed_is_on(risk_store, monkeypatch, tmp_path):
+    """폐기 보고서의 포털 상호작용 원장 층(HWAXPortal docs/interaction-data IX-30 ③ — 사용자 결정 12-01) — 창구 비밀(secrets.env 의
+    HWAXRISK_INTERACTIONS_SECRET)이 있을 때만 remaining 에 「다음 수집 때 지운다」 를 적는다. 비밀이 없는 박스의 보고서는 바이트까지 종전 그대로다 —
+    같은 과제를 두 원장에서 같은 시각으로 폐기해 견준다(켠 쪽에서 그 층 하나를 빼면 끈 쪽과 바이트까지 같다)."""
+    from app.risk_store import RiskStore
+
+    monkeypatch.setattr(config, "settings", dataclasses.replace(config.settings, data_dir=tmp_path))
+    monkeypatch.setattr(routes, "now_epoch", lambda: 1_900_000_000)
+    other = RiskStore(tmp_path / "other.db")
+    other.open()
+    try:
+        other.migrate()
+
+        def purged(store) -> tuple[dict, str]:
+            monkeypatch.setattr(routes, "get_store", lambda: store)
+            project_id = _project(store)
+            _target(store, project_id)
+            out = routes.purge_project(project_id, routes.PurgeBody(code="PRJ-p1", reason="정리"), ident=_ident())
+            row = store.query_one("SELECT purge_report_json FROM rr_projects WHERE id = ?", (project_id,))
+            return out["purge_report"], row["purge_report_json"]
+
+        assert config.interactions_secret() == ""
+        off, off_bytes = purged(risk_store)
+        assert [r["layer"] for r in off["remaining"]] == ["adh", "ra", "portal_conversations", "drive"]
+        assert off["remaining"][2:] == [
+            {"layer": "portal_conversations", "reason": "not_owned", "detail": "다른 사용자 소유 대화는 지울 수 없다."},
+            {"layer": "drive", "reason": "retention_window", "detail": "Drive app-data tar 5세대는 보존 주기가 지나야 사라진다."}]
+        assert "portal_interactions" not in off_bytes
+
+        secrets_env = tmp_path / "secrets.env"
+        secrets_env.write_text("HWAXRISK_INTERACTIONS_SECRET=ix-purge-test-secret\n", encoding="utf-8")
+        secrets_env.chmod(0o600)
+        on, on_bytes = purged(other)
+        layer = on["remaining"][-1]
+        assert layer == {"layer": "portal_interactions", "reason": "next_collection",
+                         "detail": "포털 상호작용 원장에 이미 옮긴 줄은 포털이 다음 수집 때 지운다(이 앱이 창구의 폐기 목록으로 전한다)."}
+        assert json.loads(on_bytes)["remaining"][-1] == layer, "원장에 적힌 보고서에도 그 층이 있다"
+        stripped = json.loads(on_bytes)
+        stripped["remaining"] = [r for r in stripped["remaining"] if r["layer"] != "portal_interactions"]
+        assert common.canonical_json(stripped) == off_bytes, "그 층 말고는 켠 박스 · 끈 박스의 보고서가 바이트까지 같다"
+
+        # RA 층을 다시 적는 동기 주기(refresh_purge_report)도 그 층을 지우지 않는다
+        ra_client.refresh_purge_report(other, on["project_id"])
+        again = json.loads(other.query_one("SELECT purge_report_json FROM rr_projects WHERE id = ?", (on["project_id"],))["purge_report_json"])
+        assert layer in again["remaining"]
+    finally:
+        other.close()
+
+
 def test_job_creation_is_open_to_an_editor_and_closed_to_a_viewer(risk_store, monkeypatch, tmp_path):
     """동료가 만든 잡 — editor 는 통과하고 viewer 는 403 이다(plan §0.9 P4-14)."""
     monkeypatch.setattr(routes, "get_store", lambda: risk_store)

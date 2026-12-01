@@ -6656,3 +6656,9 @@ L5 · L6 · L7 · L8 이고, 나머지(H1 · M1 · M2 · M6~M9 · L1~L3 · L9 ·
   낱말(risk-interactions/1)은 그대로다 — 옛 포털은 모르는 칸을 읽지 않고, 옛 이 앱은 purged_* 인자를 모르는 인자로 버린다(포털은 폐기 목록이 없는
   답을 '옛 판' 으로 읽고 지우지 않는다). 폐기 보고서의 remaining 은 고치지 않았다(꺼진 박스의 보고서 바이트를 바꾸지 않게). 시험 셋 더(폐기 항목 ·
   정착 창 · 커서 넘기기 · 대상 상한 · 라우트 인자) · 표본 쪽에 폐기 항목 하나(다른 과제 — 포털 시험이 지우는 길을 본다).
+- IX-R10 **폐기 보고서의 포털 원장 층(12-01, HWAXPortal docs/interaction-data IX-30 ③ · IX-31 — 사용자 결정 「권장안대로」)** — IX-R9 에서 남긴 것을
+  짓는다. `purge_project` 가 `remaining` 끝에 `{layer: portal_interactions, reason: next_collection, detail: 「포털 상호작용 원장에 이미 옮긴 줄은 포털이
+  다음 수집 때 지운다(이 앱이 창구의 폐기 목록으로 전한다)」}` 를 **창구 비밀이 있을 때만**(폐기하는 그때의 `config.interactions_secret()` — 창구 문과 같은
+  읽기) 더한다. 비밀이 없는 박스의 보고서는 바이트까지 종전 그대로다 — 시험 `test_the_purge_report_names_the_portal_interactions_layer_only_when_the_feed_is_on`
+  이 같은 과제를 두 원장에서 같은 시각으로 폐기해 견준다(켠 쪽에서 그 층을 빼면 원장의 purge_report_json 이 끈 쪽과 같다 · refresh_purge_report 뒤에도 층이
+  남는다). 변이 둘(늘 더함 · 안 더함) 다 붉다. 이미 폐기한 과제의 보고서는 다시 쓰지 않는다 — 그때 창구가 꺼져 옮긴 줄이 없었다.

@@ -2104,6 +2104,11 @@ def purge_project(project_id: str, body: PurgeBody,
                               "drafts": [{"report_id": r["ra_report_id"], "by": r["ra_by"]} for r in ra_drafts],
                               "detail": "종합 보고서의 RA 초안은 만든 사람의 RA 개인 공간에 있어 앱이 지우지 못한다 — 만든 사람이 RA 에서"
                                         " 지운다."})
+        # 포털 상호작용 원장(HWAXPortal docs/interaction-data IX-24 · IX-30 ③ — 사용자 결정 12-01) — 창구가 켜진 박스(비밀이 있을 때)만 적는다. 이미 옮긴
+        # 줄은 포털이 다음 수집 때 이 과제의 폐기 목록(창구의 purged — 폐기한 지 SETTLE_S 뒤)을 받아 지운다. 비밀이 없으면 이 줄이 없다(보고서 바이트 그대로).
+        if config.interactions_secret():
+            remaining.append({"layer": "portal_interactions", "reason": "next_collection",
+                              "detail": "포털 상호작용 원장에 이미 옮긴 줄은 포털이 다음 수집 때 지운다(이 앱이 창구의 폐기 목록으로 전한다)."})
         report = {"project_id": project_id, "purged_at": now, "by": actor, "reason": body.reason,
                   "layers": layers, "remaining": remaining}
         store.execute("UPDATE rr_projects SET purge_report_json = ? WHERE id = ?",
