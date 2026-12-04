@@ -17,6 +17,7 @@ import { SectionCard } from "../components/SectionCard";
 import type { Column } from "../components/DataTable";
 import { DataTable, KeyValueTable, TableScroll } from "../components/DataTable";
 import { QualityCard } from "../components/QualityCard";
+import { PanelFlags } from "../components/PanelFlags";
 import { EmptyBlock, ErrorBanner, LoadingBlock, NotReadyBlock } from "../components/StateBlocks";
 import {
   Badge,
@@ -837,15 +838,7 @@ function PanelsCard({ targetKey }: { targetKey: string }) {
     {
       key: "quality",
       header: "quality.flags",
-      cell: (p) => (
-        <span className="inline-flex flex-wrap items-center gap-1">
-          {(p.quality.flags ?? []).map((f) => (
-            <Badge key={f} tone="warn">
-              {f}
-            </Badge>
-          ))}
-        </span>
-      ),
+      cell: (p) => <PanelFlags quality={p.quality} />,
     },
     {
       key: "attr",

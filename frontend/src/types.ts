@@ -2399,6 +2399,10 @@ export type PanelQuality = {
   credential?: Credential;
   call_path?: CallPath;
   llm_calls_observed?: number;
+  /** 외부 사례 DB(SIREN 등) 미연결 — 잡 주인이 포털 '외부 연결' 에 토큰을 등록하지 않았거나 그쪽이 받지 않았다(표시 이름 목록, 못 읽으면 백엔드 키). */
+  conn_unregistered?: string[];
+  /** 외부 사례 DB 의 호출 한도(429)에 걸려 그 패널에서는 더 부르지 않았다(표시 이름 목록). */
+  conn_rate_limited?: string[];
 };
 
 /** 어떤 LLM 이 점검했는지 — `rr_panels.model_json`(§6.11 D6). 기록이 없으면 빈 객체다. */

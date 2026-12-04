@@ -29,6 +29,7 @@
     "src/lib/targetView.ts",
     "src/lib/projectMeta.ts",
     "src/components/Badge.tsx",
+    "src/components/PanelFlags.tsx",
     "src/components/BoxReasons.tsx",
     "src/components/GateBanner.tsx",
     "src/components/ProjectMetaCard.tsx",
